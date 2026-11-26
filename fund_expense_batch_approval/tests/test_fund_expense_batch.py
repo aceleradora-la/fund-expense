@@ -137,6 +137,7 @@ class TestFundExpenseBatch(TransactionCase):
                             "company_id": self.company.id,
                             "currency_id": self.company.currency_id.id,
                             "vendor_id": self.vendor.id,
+                            "receipt_number": "0001-00000001",
                             "payment_mode": "own_account",
                         }
                     )

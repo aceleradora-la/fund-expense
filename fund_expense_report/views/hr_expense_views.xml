@@ -19,7 +19,12 @@
             <!-- advance ya está en el formulario (hr_expense_advance_clearing). -->
             <field name="vendor_id" position="after">
                 <field name="vendor_vat" invisible="advance or not vendor_id"/>
-                <field name="receipt_number" invisible="advance"/>
+                <field name="receipt_number" invisible="advance" required="not advance"/>
+            </field>
+            <!-- N° de comprobante y fecha obligatorios; el proveedor no (puede no
+                 estar dado de alta: la factura usa el de la categoría). -->
+            <field name="date" position="attributes">
+                <attribute name="required">1</attribute>
             </field>
         </field>
     </record>

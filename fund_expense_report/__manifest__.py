@@ -3,8 +3,8 @@
 {
     "name": "Fundación - Rendición de fondos",
     "summary": "Anexo I: solicitud y rendición de fondos sobre Gastos, con aprobación "
-    "por niveles, fondo fijo o caja chica y proveedor con CUIT",
-    "version": "18.0.1.8.0",
+    "por niveles, revisión de Administración y factura del proveedor",
+    "version": "18.0.1.9.0",
     "category": "Human Resources/Expenses",
     "website": "https://github.com/aceleradora-la/fund-expense",
     "author": "aceleradora.la",
@@ -25,6 +25,7 @@
         "views/account_payment_views.xml",
         "views/hr_expense_views.xml",
         "views/hr_expense_sheet_views.xml",
+        "views/product_views.xml",
         "views/tier_definition_views.xml",
         "report/fund_expense_report_templates.xml",
     ],

@@ -2,7 +2,7 @@
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl.html).
 
 from odoo import Command, fields, models
-from odoo.exceptions import UserError
+from odoo.exceptions import UserError, ValidationError
 
 
 class AccountMove(models.Model):
@@ -24,6 +24,22 @@ class AccountMove(models.Model):
         help="Pagos hechos antes de que llegara la factura. Se concilian solos al "
         "confirmarla.",
     )
+
+    def _fund_expense_set_document_number(self, number):
+        """Pasar el N° de comprobante del gasto al número de documento.
+
+        Solo si el diario usa documentos y la localización lo acepta (formato
+        PPPPP-NNNNNNNN, tipo de comprobante definido). Si no, queda en la
+        referencia y Administración lo completa al recibir la factura.
+        """
+        self.ensure_one()
+        if not number or not self.l10n_latam_use_documents:
+            return
+        try:
+            with self.env.cr.savepoint():
+                self.l10n_latam_document_number = number
+        except (UserError, ValidationError):
+            return
 
     def action_register_payment(self):
         action = super().action_register_payment()

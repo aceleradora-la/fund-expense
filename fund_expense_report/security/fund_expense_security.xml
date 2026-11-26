@@ -8,6 +8,14 @@
         <field name="implied_ids" eval="[Command.link(ref('hr_expense.group_hr_expense_manager'))]"/>
     </record>
 
+    <!-- Revisión de Administración (paso 1): revisa y corrige el Anexo antes de
+         las firmas y decide si firma el responsable del área. Sin categoría para
+         no romper la lista de permisos de Gastos del usuario. -->
+    <record id="group_fund_expense_admin" model="res.groups">
+        <field name="name">Rendiciones: Administración</field>
+        <field name="implied_ids" eval="[Command.link(ref('hr_expense.group_hr_expense_user'))]"/>
+    </record>
+
     <!--
         Quien tiene que aprobar una rendición (cualquier nivel) la ve y puede
         aprobarla aunque no sea aprobador de Gastos: aprobar escribe en la hoja

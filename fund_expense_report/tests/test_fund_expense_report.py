@@ -11,8 +11,7 @@ from odoo.tests import new_test_user, tagged
 from odoo.tests.common import TransactionCase
 
 
-@tagged("post_install", "-at_install")
-class TestFundExpenseReport(TransactionCase):
+class FundExpenseCommon(TransactionCase):
     """Sobre la compañía principal y su plan de cuentas.
 
     No usa TestExpenseCommon: crea una compañía nueva y, en bases donde
@@ -178,7 +177,9 @@ class TestFundExpenseReport(TransactionCase):
             line["vendor_id"] = vendor.id
         return line
 
-    def _sheet(self, employee=None, vendor=True, payment_mode="own_account"):
+    def _sheet(
+        self, employee=None, vendor=True, payment_mode="own_account", area=True
+    ):
         employee = employee or self.expense_employee
         vendor = self.vendor if vendor is True else vendor
         line = self._line_vals(employee, vendor, payment_mode)
@@ -189,6 +190,7 @@ class TestFundExpenseReport(TransactionCase):
                 "company_id": self.company.id,
                 "employee_journal_id": self.expense_journal.id,
                 "expense_line_ids": [Command.create(line)],
+                "fund_area_approval": area,
             }
         )
 
@@ -227,17 +229,47 @@ class TestFundExpenseReport(TransactionCase):
             lambda r: r.definition_id.fund_expense_signature == signature
         )
 
+
+@tagged("post_install", "-at_install")
+class TestFundExpenseReport(FundExpenseCommon):
     def test_department_manager(self):
         self.assertEqual(self._sheet().department_manager_user_id, self.manager_user)
         # Si pide el propio responsable, no hay nivel 1.
         own = self._sheet(employee=self.manager_employee)
         self.assertFalse(own.department_manager_user_id)
 
-    def test_submit_requires_vendor_with_cuit(self):
-        sheet = self._sheet(vendor=False)
+    def test_submit_requires_receipt_number(self):
+        sheet = self._sheet()
+        sheet.expense_line_ids.receipt_number = False
         with self.assertRaises(UserError):
             self._submit(sheet)
         self.assertNotEqual(sheet.approval_state, "submit")
+
+    def test_vendor_optional(self):
+        # Reintegro sin proveedor: se envía igual.
+        sheet = self._sheet(vendor=False)
+        self._submit(sheet)
+        self.assertEqual(sheet.approval_state, "submit")
+        # Paga la empresa: hace falta el proveedor del gasto o el de su categoría.
+        company = self._sheet(vendor=False, payment_mode="company_account")
+        with self.assertRaises(UserError):
+            self._submit(company)
+        self.product.fund_expense_vendor_id = self.other_vendor
+        self._submit(company)
+        company.with_user(self.manager_user).validate_tier()
+        company.with_user(self.afm_user).validate_tier()
+        self.assertEqual(company.fund_bill_ids.partner_id, self.other_vendor)
+
+    def test_expense_form_requires_receipt_and_date(self):
+        form = etree.fromstring(
+            self.env["hr.expense"].get_view(
+                self.env.ref("hr_expense.hr_expense_view_form").id
+            )["arch"]
+        )
+        receipt = form.xpath("//field[@name='receipt_number']")[0]
+        self.assertEqual(receipt.get("required"), "not advance")
+        self.assertEqual(form.xpath("//field[@name='date']")[0].get("required"), "1")
+        self.assertFalse(form.xpath("//field[@name='vendor_id']")[0].get("required"))
 
     def test_submit_requests_validation(self):
         sheet = self._sheet()
@@ -522,6 +554,28 @@ class TestFundExpenseReport(TransactionCase):
         sheet.action_sheet_move_post()
         self.assertEqual(sheet.fund_bill_ids, bills)
 
+    def test_one_bill_per_receipt_with_number_and_date(self):
+        sheet = self._sheet(payment_mode="company_account")
+        other = self._line_vals(self.expense_employee, self.vendor, "company_account")
+        other.update(
+            receipt_number="00002-00000077",
+            date=fields.Date.subtract(fields.Date.today(), days=3),
+            total_amount_currency=300.0,
+        )
+        sheet.expense_line_ids |= self.env["hr.expense"].create(other)
+        self._submit(sheet)
+        sheet.with_user(self.manager_user).validate_tier()
+        sheet.with_user(self.afm_user).validate_tier()
+        bills = sheet.fund_bill_ids
+        self.assertEqual(len(bills), 2, "Mismo proveedor, dos comprobantes")
+        bill = bills.filtered(lambda b: b.amount_total == 300.0)
+        self.assertEqual(bill.invoice_date, other["date"])
+        # El número queda en el documento (diario con documentos) o en la
+        # referencia.
+        number = bill.l10n_latam_document_number or bill.ref
+        self.assertIn("77", number)
+        self.assertEqual(bill.ref, "00002-00000077")
+
     def test_own_account_sheet_keeps_employee_bill(self):
         sheet = self._sheet()
         self._submit(sheet)
@@ -666,3 +720,110 @@ class TestFundExpenseReport(TransactionCase):
         self.assertIn("0001-00001234", html)
         self.assertIn("No aplica: solicita el responsable del área", html)
         self.assertIn("Gerencia AyF", html)
+
+
+@tagged("post_install", "-at_install")
+class TestFundExpenseAdminStep(FundExpenseCommon):
+    """Revisión de Administración (paso 1) y firma del área a demanda."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.admin_group = cls.env.ref("fund_expense_report.group_fund_expense_admin")
+        cls.admin_user = new_test_user(
+            cls.env,
+            login="fund_expense_admin",
+            name="Administración",
+            groups="base.group_user,fund_expense_report.group_fund_expense_admin",
+            company_id=cls.company.id,
+            company_ids=[Command.set(cls.company.ids)],
+        )
+        cls.env["tier.definition"].create(
+            {
+                "name": "Revisión ADM",
+                "model_id": cls.env["ir.model"]._get("hr.expense.sheet").id,
+                "review_type": "group",
+                "reviewer_group_id": cls.admin_group.id,
+                "sequence": 30,
+                "approve_sequence": True,
+                "allow_write_for_reviewer": True,
+                "fund_expense_signature": "admin",
+                "company_id": cls.company.id,
+            }
+        )
+
+    def _kinds(self, sheet):
+        return sheet.review_ids.sorted("sequence").mapped(
+            "definition_id.fund_expense_signature"
+        )
+
+    def test_admin_reviews_first_and_edits(self):
+        sheet = self._sheet(area=False)
+        self._submit(sheet)
+        self.assertEqual(self._kinds(sheet), ["admin", "afm"])
+        self.assertTrue(sheet.with_user(self.admin_user).can_review)
+        self.assertFalse(sheet.with_user(self.afm_user).can_review)
+        # Mientras le toca, Administración edita la hoja y los renglones.
+        self.assertTrue(sheet.with_user(self.admin_user).fund_expense_can_edit)
+        sheet.with_user(self.admin_user).name = "Corregido por ADM"
+        sheet.expense_line_ids.with_user(self.admin_user).receipt_number = "0003-00000009"
+        self.assertEqual(sheet.name, "Corregido por ADM")
+        # Los demás no.
+        self.assertFalse(sheet.with_user(self.afm_user).fund_expense_can_edit)
+        sheet.with_user(self.admin_user).validate_tier()
+        self.assertFalse(sheet.with_user(self.admin_user).fund_expense_can_edit)
+        sheet.with_user(self.afm_user).validate_tier()
+        self.assertEqual(sheet.approval_state, "approve")
+
+    def test_admin_step_skipped_when_admin_creates(self):
+        sheet = self._sheet(area=False).with_user(self.admin_user).copy(
+            {"name": "Cargado por ADM"}
+        )
+        self.assertTrue(sheet.fund_created_by_admin)
+        self.assertFalse(self._sheet(area=False).fund_created_by_admin)
+
+    def test_area_on_demand(self):
+        sheet = self._sheet(area=False)
+        self._submit(sheet)
+        self.assertEqual(self._kinds(sheet), ["admin", "afm"])
+        # Administración pide la firma del área durante su revisión.
+        sheet.with_user(self.admin_user).fund_area_approval = True
+        self.assertEqual(self._kinds(sheet), ["admin", "area", "afm"])
+        self.assertEqual(self._review(sheet, "area").reviewer_ids, self.manager_user)
+        # Y elige a otra persona.
+        sheet.with_user(self.admin_user).department_manager_user_id = self.afm_user
+        self.assertEqual(self._review(sheet, "area").reviewer_ids, self.afm_user)
+        sheet.with_user(self.admin_user).department_manager_user_id = self.manager_user
+        sheet.with_user(self.admin_user).validate_tier()
+        self.assertTrue(sheet.with_user(self.manager_user).can_review)
+        self.assertFalse(sheet.with_user(self.afm_user).can_review)
+        sheet.with_user(self.manager_user).validate_tier()
+        sheet.with_user(self.afm_user).validate_tier()
+        self.assertEqual(sheet.approval_state, "approve")
+        self.assertEqual(
+            sheet._fund_expense_signature("area").done_by, self.manager_user
+        )
+
+    def test_area_removed_after_admin(self):
+        sheet = self._sheet(area=True)
+        self._submit(sheet)
+        self.assertEqual(self._kinds(sheet), ["admin", "area", "afm"])
+        sheet.with_user(self.admin_user).validate_tier()
+        # Administración la saca después de su paso: firma Estanislao.
+        sheet.with_user(self.admin_user).fund_area_approval = False
+        self.assertEqual(self._kinds(sheet), ["admin", "afm"])
+        self.assertTrue(sheet.with_user(self.afm_user).can_review)
+        sheet.with_user(self.afm_user).validate_tier()
+        self.assertEqual(sheet.approval_state, "approve")
+        self.assertEqual(
+            sheet._fund_expense_area_note(), "No aplica: Administración no la requirió"
+        )
+
+    def test_only_admin_decides_area(self):
+        sheet = self._sheet(area=False)
+        with self.assertRaises(AccessError):
+            sheet.with_user(self.employee_user).fund_area_approval = True
+        with self.assertRaises(AccessError):
+            sheet.with_user(self.afm_user).fund_area_approval = True
+        sheet.with_user(self.admin_user).fund_area_approval = True
+        self.assertTrue(sheet.fund_area_approval)

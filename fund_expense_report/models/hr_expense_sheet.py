@@ -4,12 +4,16 @@
 from collections import defaultdict
 
 from odoo import Command, api, fields, models
-from odoo.exceptions import AccessError, UserError
+from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tools.misc import clean_context, format_date
 
 from .account_journal import FUND_SOURCES
 
 AFM_GROUP = "fund_expense_report.group_fund_expense_afm"
+ADMIN_GROUP = "fund_expense_report.group_fund_expense_admin"
+# Lo que Administración define sobre la firma del área, también con el Anexo
+# en aprobación.
+AREA_FIELDS = {"fund_area_approval", "department_manager_user_id"}
 
 
 class HrExpenseSheet(models.Model):
@@ -22,10 +26,31 @@ class HrExpenseSheet(models.Model):
         string="Responsable del área",
         compute="_compute_department_manager_user_id",
         store=True,
+        readonly=False,
         index=True,
-        help="Usuario del responsable del departamento del empleado: aprueba el "
-        "nivel 1. Queda vacío si quien pide es el propio responsable (en ese caso "
-        "firma solo Gerencia de Administración y Finanzas).",
+        tracking=True,
+        domain=[("share", "=", False)],
+        help="Quién firma como responsable del área, si Administración lo pide. "
+        "Se propone el responsable del departamento del empleado (vacío si pide "
+        "el propio responsable) y Administración lo puede cambiar.",
+    )
+    fund_area_approval = fields.Boolean(
+        string="Requiere aprobación del área",
+        tracking=True,
+        copy=False,
+        help="Lo decide Administración: si está tildado, firma el responsable "
+        "del área antes que Gerencia de Administración y Finanzas.",
+    )
+    fund_created_by_admin = fields.Boolean(
+        string="Creado por Administración",
+        compute="_compute_fund_created_by_admin",
+        store=True,
+        help="Lo creó alguien del grupo Rendiciones: Administración: se saltea "
+        "la revisión de Administración.",
+    )
+    fund_expense_can_edit = fields.Boolean(
+        compute="_compute_fund_expense_can_edit",
+        help="Al usuario le toca ahora un nivel que permite editar el Anexo.",
     )
     fund_journal_id = fields.Many2one(
         comodel_name="account.journal",
@@ -85,6 +110,10 @@ class HrExpenseSheet(models.Model):
     )
     def _compute_department_manager_user_id(self):
         for sheet in self:
+            if sheet.approval_state and sheet.department_manager_user_id:
+                # Enviado: queda el que eligió o confirmó Administración.
+                sheet.department_manager_user_id = sheet.department_manager_user_id
+                continue
             sheet.department_manager_user_id = (
                 False
                 if sheet._fund_expense_area_skip_reason()
@@ -109,10 +138,45 @@ class HrExpenseSheet(models.Model):
             return "afm"
         return False
 
+    @api.depends("create_uid")
+    def _compute_fund_created_by_admin(self):
+        for sheet in self:
+            sheet.fund_created_by_admin = bool(
+                sheet.create_uid and sheet.create_uid.has_group(ADMIN_GROUP)
+            )
+
+    @api.depends_context("uid")
+    @api.depends("review_ids.status", "approval_state")
+    def _compute_fund_expense_can_edit(self):
+        for sheet in self:
+            sheet.fund_expense_can_edit = sheet._fund_expense_reviewer_can_edit()
+
+    def _fund_expense_reviewer_can_edit(self):
+        """Le toca al usuario un nivel con «Permitir editar a los revisores».
+
+        En OCA esa opción vale solo si la tienen todos los niveles y para
+        cualquier revisor de cualquiera de ellos: acá vale por nivel, mientras
+        es su turno.
+        """
+        self.ensure_one()
+        if self.approval_state != "submit" or not self.review_ids:
+            return False
+        sequences = self._get_sequences_to_approve(self.env.user)
+        return any(
+            review.sequence in sequences
+            and review.definition_id.allow_write_for_reviewer
+            for review in self.review_ids
+        )
+
     def _fund_expense_area_note(self):
         """Leyenda de la firma 2 del Anexo I cuando ese nivel no aplica."""
         self.ensure_one()
-        reason = self._fund_expense_area_skip_reason()
+        reason = (
+            not self.department_manager_user_id
+            and self._fund_expense_area_skip_reason()
+        )
+        if not reason and not self.fund_area_approval:
+            return self.env._("No aplica: Administración no la requirió")
         return {
             "own": self.env._("No aplica: solicita el responsable del área"),
             "afm": self.env._(
@@ -217,6 +281,12 @@ class HrExpenseSheet(models.Model):
     def _fund_expense_active_bills(self):
         return self.fund_bill_ids.filtered(lambda bill: bill.state != "cancel")
 
+    @api.model_create_multi
+    def create(self, vals_list):
+        if any(vals.get("fund_area_approval") for vals in vals_list):
+            self._fund_expense_check_area_rights()
+        return super().create(vals_list)
+
     def write(self, vals):
         if (
             "fund_journal_id" in vals
@@ -229,7 +299,102 @@ class HrExpenseSheet(models.Model):
                     "fondo de pago."
                 )
             )
-        return super().write(vals)
+        if "fund_area_approval" in vals and any(
+            sheet.fund_area_approval != bool(vals["fund_area_approval"])
+            for sheet in self
+        ):
+            self._fund_expense_check_area_rights()
+        res = super().write(vals)
+        if AREA_FIELDS & set(vals):
+            self._fund_expense_sync_reviews()
+        return res
+
+    @api.model
+    def _fund_expense_check_area_rights(self):
+        if self.env.su or self.env.user.has_group(ADMIN_GROUP):
+            return
+        raise AccessError(
+            self.env._(
+                "Solo Administración decide si el Anexo requiere la aprobación del "
+                "área."
+            )
+        )
+
+    # Pasos: revisión de Administración y firma del área a demanda
+
+    def evaluate_tier(self, tier):
+        res = super().evaluate_tier(tier)
+        kind = tier.fund_expense_signature
+        if kind == "area":
+            res = res.filtered(
+                lambda sheet: sheet.fund_area_approval
+                and sheet.department_manager_user_id
+            )
+        elif kind == "admin":
+            res = res.filtered(lambda sheet: not sheet.fund_created_by_admin)
+        return res
+
+    def _check_allow_write_under_validation(self, vals):
+        if self._fund_expense_reviewer_can_edit():
+            return True
+        # Administración puede cambiar la firma del área hasta el final.
+        if set(vals) <= AREA_FIELDS and self.env.user.has_group(ADMIN_GROUP):
+            return True
+        return super()._check_allow_write_under_validation(vals)
+
+    def _get_tier_validation_readonly_domain(self):
+        return (
+            f"({super()._get_tier_validation_readonly_domain()}) "
+            "and not fund_expense_can_edit"
+        )
+
+    def _fund_expense_sync_reviews(self):
+        """Reajustar la firma del área de un Anexo en aprobación.
+
+        OCA crea todas las revisiones al enviar. Cuando Administración pide o
+        deja de pedir la firma del área, o cambia quién firma, se crea o se
+        borra esa revisión (solo si está pendiente), se actualiza a quién le
+        toca y se renumeran los pasos: firma primero el nivel de mayor
+        secuencia.
+        """
+        Definition = self.env["tier.definition"].sudo()
+        Review = self.env["tier.review"].sudo()
+        for sheet in self.sudo().filtered(
+            lambda s: s.approval_state == "submit" and s.review_ids
+        ):
+            definitions = Definition.search(
+                [
+                    ("model", "=", sheet._name),
+                    ("company_id", "in", [False] + sheet._get_company().ids),
+                    ("fund_expense_signature", "=", "area"),
+                ]
+            )
+            area_reviews = sheet.review_ids.filtered(
+                lambda r, defs=definitions: r.definition_id in defs
+            )
+            open_area = area_reviews.filtered(
+                lambda r: r.status in ("waiting", "pending")
+            )
+            wanted = definitions.filtered(lambda d, s=sheet: s.evaluate_tier(d))
+            removed = open_area.filtered(lambda r, w=wanted: r.definition_id not in w)
+            missing = wanted - area_reviews.definition_id
+            removed.unlink()
+            created = Review.create(
+                [sheet._prepare_tier_review_vals(d, 0) for d in missing]
+            )
+            (open_area - removed)._compute_reviewer_ids()
+            sheet.invalidate_recordset(["review_ids"])
+            reviews = sheet.review_ids.sorted(
+                lambda r: (-r.definition_id.sequence, r.sequence, r.id)
+            )
+            for number, review in enumerate(reviews, start=1):
+                if review.sequence != number:
+                    review.sequence = number
+            pending = reviews.filtered(lambda r: r.status in ("waiting", "pending"))
+            pending.status = "waiting"
+            pending._compute_can_review()
+            if created:
+                sheet._notify_review_requested(created)
 
     @api.model
     def _get_validation_exceptions(self, extra_domain=None, add_base_exceptions=True):
@@ -268,14 +433,33 @@ class HrExpenseSheet(models.Model):
         return super(HrExpenseSheet, self - in_tiers).activity_update()
 
     def _fund_expense_check_receipts(self):
-        missing = self.expense_line_ids.filtered(
-            lambda line: not line.advance and not line.vendor_id.vat
-        )
+        """Cada gasto (salvo el anticipo) con N° de comprobante y fecha.
+
+        También se controla en el formulario, pero los gastos subidos desde el
+        celular o por correo se crean sin pasar por él. El proveedor es
+        opcional: si falta, la factura usa el de la categoría del gasto.
+        """
+        lines = self.expense_line_ids.filtered(lambda line: not line.advance)
+        missing = lines.filtered(lambda line: not line.receipt_number or not line.date)
         if missing:
             raise UserError(
                 self.env._(
-                    "Cada comprobante tiene que tener proveedor con CUIT. Falta en: %s",
+                    "Cada gasto tiene que tener N° de comprobante y fecha. Falta en: %s",
                     ", ".join(missing.mapped("name")),
+                )
+            )
+        no_vendor = lines.filtered(
+            lambda line: line.payment_mode == "company_account"
+            and not line._fund_expense_vendor()
+        )
+        if no_vendor:
+            raise UserError(
+                self.env._(
+                    "Hay gastos sin proveedor y su categoría no tiene proveedor por "
+                    "defecto: %(lines)s. Cargá el proveedor o configuralo en la "
+                    "categoría (%(categories)s).",
+                    lines=", ".join(no_vendor.mapped("name")),
+                    categories=", ".join(no_vendor.product_id.mapped("display_name")),
                 )
             )
 
@@ -370,7 +554,7 @@ class HrExpenseSheet(models.Model):
         return super(HrExpenseSheet, self - company_sheets).action_sheet_move_post()
 
     def _fund_expense_create_bills(self):
-        """Precargar un borrador de factura por proveedor.
+        """Precargar un borrador de factura por comprobante.
 
         En sudo, como los asientos del núcleo: quien aprueba puede no tener
         permisos contables. No usa expense_sheet_id: con ese campo el núcleo
@@ -382,22 +566,36 @@ class HrExpenseSheet(models.Model):
             .with_context(clean_context(self.env.context))
         )
         for sheet in self.filtered(lambda s: not s.fund_bill_ids):
-            bills = Move.with_company(sheet.company_id).create(
-                sheet._fund_expense_prepare_bills_vals()
-            )
-            for bill in bills:
+            vals_list = sheet._fund_expense_prepare_bills_vals()
+            bills = Move.with_company(sheet.company_id).create(vals_list)
+            for bill, vals in zip(bills, vals_list):
                 bill._message_set_main_attachment_id(
                     bill.attachment_ids, force=True, filter_xml=False
                 )
+                bill._fund_expense_set_document_number(vals.get("ref"))
 
     def _fund_expense_prepare_bills_vals(self):
+        """Una factura por comprobante: proveedor (o el de la categoría),
+        número y moneda. Lleva el número y la fecha del comprobante."""
         self.ensure_one()
         journal = self._fund_expense_bill_journal()
         groups = defaultdict(lambda: self.env["hr.expense"])
         for expense in self.expense_line_ids:
-            groups[expense.vendor_id, expense.currency_id] |= expense
+            vendor = expense._fund_expense_vendor()
+            if not vendor:
+                raise UserError(
+                    self.env._(
+                        "El gasto «%(expense)s» no tiene proveedor y la categoría "
+                        "«%(category)s» no tiene proveedor por defecto.",
+                        expense=expense.name,
+                        category=expense.product_id.display_name,
+                    )
+                )
+            number = (expense.receipt_number or "").strip()
+            groups[vendor, expense.currency_id, number] |= expense
         vals_list = []
-        for (vendor, currency), expenses in groups.items():
+        for (vendor, currency, number), expenses in groups.items():
+            dates = [date for date in expenses.mapped("date") if date]
             vals = {
                 "move_type": "in_invoice",
                 "partner_id": vendor.id,
@@ -405,6 +603,8 @@ class HrExpenseSheet(models.Model):
                 "company_id": self.company_id.id,
                 "invoice_origin": self.name,
                 "fund_expense_sheet_id": self.id,
+                "ref": number or False,
+                "invoice_date": min(dates) if dates else False,
                 "invoice_line_ids": [
                     Command.create(expense._fund_expense_prepare_bill_line_vals())
                     for expense in expenses

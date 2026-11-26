@@ -45,6 +45,28 @@ class HrExpense(models.Model):
         related="vendor_id.vat",
     )
 
+    def write(self, vals):
+        # Administración, en su paso de revisión, corrige también los renglones:
+        # hr_expense_tier_validation los bloquea mientras el Anexo está en
+        # aprobación.
+        editable = self.filtered(
+            lambda expense: expense.sheet_id
+            and expense.sheet_id._fund_expense_reviewer_can_edit()
+        )
+        if not editable:
+            return super().write(vals)
+        res = super(HrExpense, editable.with_context(skip_validation_check=True)).write(
+            vals
+        )
+        if self - editable:
+            res = super(HrExpense, self - editable).write(vals) and res
+        return res
+
+    def _fund_expense_vendor(self):
+        """Proveedor de la factura: el del gasto o el de su categoría."""
+        self.ensure_one()
+        return self.vendor_id or self.product_id.fund_expense_vendor_id
+
     @api.depends("sheet_id.fund_bill_ids")
     def _compute_state(self):
         # El núcleo marca "hecho" solo si la hoja tiene asientos propios.

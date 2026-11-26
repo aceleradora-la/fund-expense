@@ -19,12 +19,23 @@ aprobación por niveles (`hr_expense_tier_validation`) y anticipos
     los gastos sueltos de todos los empleados, agrupados por empleado. *Reportes de gastos*
     pasa a ser un desplegable con *Todos los reportes* primero.
   - No usa la lectura automática de tickets (OCR con créditos de Odoo).
-- **Responsable del área** en la hoja de gastos (`department_manager_user_id`): el usuario del
-  responsable del departamento del empleado. Queda vacío, y firma solo Gerencia AyF, si quien
-  pide es el propio responsable o si el responsable es de *Gerencia de Administración y
-  Finanzas* (así firma una sola vez).
+- **Revisión de Administración** (paso 1, grupo *Rendiciones: Administración*): revisa el
+  Anexo antes de las firmas y, mientras le toca, **edita** la hoja y sus renglones. Se saltea si
+  el Anexo lo creó alguien del grupo.
+  - La opción *Permitir editar a los revisores* de OCA solo sirve si la tienen todos los niveles.
+    Acá vale por nivel: edita quien tiene ese nivel pendiente y le toca ahora.
+- **Firma del responsable del área a demanda:** la pide Administración con **Requiere aprobación
+  del área**, antes de enviar o durante el Anexo en aprobación.
+  - **Responsable del área** (`department_manager_user_id`): se propone el responsable del
+    departamento del empleado y Administración lo puede cambiar. La propuesta queda vacía si
+    pide el propio responsable o si es de *Gerencia de Administración y Finanzas*.
+  - Si cambia con el Anexo en aprobación, se crea o se borra la revisión del área (solo si está
+    pendiente), se actualiza a quién le toca y se renumeran los pasos.
 - **Al enviar** una hoja:
-  - controla que cada comprobante (salvo el renglón de anticipo) tenga **proveedor con CUIT**;
+  - controla que cada gasto (salvo el anticipo) tenga **N° de comprobante y fecha**; el
+    **proveedor es opcional**;
+  - si paga la empresa y un gasto no tiene proveedor, su categoría tiene que tener **proveedor
+    por defecto**;
   - **pide las aprobaciones solo**, sin el paso manual de "Solicitar validación".
 - **Al aprobarse el último nivel**, la hoja queda **aprobada sola** y se crean sus asientos. Quien
   aprueba no necesita ser aprobador de Gastos. Se mantienen los controles del núcleo y del
@@ -39,8 +50,12 @@ aprobación por niveles (`hr_expense_tier_validation`) y anticipos
   los aprobadores*), *Empleado* si es el propio empleado subiendo sus tickets. Un renglón nuevo
   en un Anexo que ya tiene renglones toma el pagador del Anexo.
 - **Pagado por la empresa** (el caso normal). Al aprobarse el último nivel, en lugar de los
-  pagos del núcleo se precarga **un borrador de factura por proveedor**, con renglones, cuentas,
-  analítica y adjuntos, vinculado al Anexo:
+  pagos del núcleo se precarga **un borrador de factura por comprobante** (proveedor y número),
+  con renglones, cuentas, analítica y adjuntos, vinculado al Anexo:
+  - Lleva el **número del comprobante** (en *Número de documento* si el diario usa documentos y
+    el formato es válido; siempre en *Referencia*) y su **fecha** como fecha de factura.
+  - Si el gasto no tiene proveedor, va al **proveedor por defecto de su categoría**
+    (*Configuración → Categorías de gastos → Rendiciones*).
   - Administración completa el comprobante, confirma (entra al Libro IVA) y paga por el circuito
     habitual. La hoja pasa sola a *Contabilizado* y a *Pagado*.
   - **Si la factura llega después**, el botón *Pagar sin factura* del borrador abre el pago al
@@ -51,32 +66,39 @@ aprobación por niveles (`hr_expense_tier_validation`) y anticipos
 - **Fondo de pago** (`fund_journal_id`): diario de banco (**fondo fijo**, transferencia), de
   efectivo (**caja chica**) o de **tarjeta de crédito**. Solo lo elige el grupo *Gerencia de
   Administración y Finanzas*, también durante la aprobación. Se propone al registrar el pago.
-- **Comprobante** en cada gasto: número, proveedor (siempre visible) y CUIT. El proveedor no se
-  da de alta rápida desde el gasto: *Crear y editar* abre el formulario, para cargar el CUIT.
+- **Comprobante** en cada gasto: número y fecha (obligatorios), proveedor (opcional, siempre
+  visible) y CUIT. El proveedor no se da de alta rápida desde el gasto: *Crear y editar* abre el
+  formulario, para cargar el CUIT.
 - **Español para los anticipos de OCA:** `hr_expense_advance_clearing` no trae traducción; la
   carga este módulo desde `i18n_extra/es.po` (menús, campos y vistas).
 - **Aprobadores:** quien tiene que aprobar una rendición la ve y la aprueba aunque no tenga
   permisos de Gastos.
 - **PDF "Anexo I - Solicitud de fondos"** (*Imprimir* en la hoja), con las tres firmas tomadas
   de las aprobaciones y el recuadro de fondos.
-- En las **definiciones de aprobación**, el campo *Firma en el Anexo I* indica qué firma
-  representa cada nivel.
+- En las **definiciones de aprobación**, el campo *Paso del Anexo I* indica qué paso es cada
+  nivel: revisión de Administración, responsable del área o Gerencia AyF.
 - Las rendiciones aparecen en la app **Mis aprobaciones**
   ([tier-validation-apps](https://github.com/aceleradora-la/tier-validation-apps)) sin
   configuración extra.
 
 ## Configuración después de instalar
 
-1. **Grupo:** asignar *Gastos → Gerencia de Administración y Finanzas* a quienes firman el
-   nivel 3. Incluye *Gastos / Administrador*.
+1. **Grupos:**
+   - *Gastos → Gerencia de Administración y Finanzas* a quienes firman el nivel 3. Incluye
+     *Gastos / Administrador*.
+   - *Rendiciones: Administración* (en *Otros*) a quienes revisan los Anexos. Incluye *Gastos /
+     Todos los aprobadores*.
 2. **Definiciones de aprobación** del modelo *Informe de gastos*:
 
-   | Nivel | Validado por | Dominio | Secuencia | Firma en el Anexo I |
-   |---|---|---|---|---|
-   | Responsable del área | Campo → **Responsable del área** | `[("department_manager_user_id", "!=", False)]` | **20** | 2. Responsable del área |
-   | Gerencia AyF | Grupo → **Gerencia de Administración y Finanzas** | `[]` | **10** | 3. Gerencia Adm. y Fin. |
+   | Nivel | Validado por | Dominio | Secuencia | Paso del Anexo I | Permitir editar |
+   |---|---|---|---|---|---|
+   | Revisión ADM | Grupo → **Rendiciones: Administración** | `[]` | **30** | 1. Revisión de Administración | **Sí** |
+   | Responsable del área | Campo → **Responsable del área** | `[]` | **20** | 2. Responsable del área | No |
+   | Gerencia AyF | Grupo → **Gerencia de Administración y Finanzas** | `[]` | **10** | 3. Gerencia Adm. y Fin. | No |
 
-   Las dos con *Aprobar en secuencia*. **Ojo con el orden:** en `base_tier_validation` 18 firma
+   Cuándo aplica cada paso lo decide el *Paso del Anexo I*: la revisión ADM se saltea si el
+   Anexo lo creó Administración, y el área solo firma si se tildó *Requiere aprobación del área*.
+   Todas con *Aprobar en secuencia*. **Ojo con el orden:** en `base_tier_validation` 18 firma
    primero la definición de **mayor** secuencia (`request_validation` las recorre en orden
    descendente y numera las revisiones 1, 2, ...).
 3. **Departamentos:** cada área con su **responsable**, y ese empleado con su usuario.
