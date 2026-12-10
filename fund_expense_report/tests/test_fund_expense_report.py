@@ -775,6 +775,35 @@ class TestFundExpenseAdminStep(FundExpenseCommon):
         sheet.with_user(self.afm_user).validate_tier()
         self.assertEqual(sheet.approval_state, "approve")
 
+    def test_holder_banner(self):
+        sheet = self._sheet(area=True)
+        self.assertFalse(sheet.fund_approval_holder_state)
+        self._submit(sheet)
+        # Firma solo el nivel en turno: primero Administración.
+        self.assertEqual(sheet.fund_approval_holder_state, "pending")
+        self.assertIn("«Revisión ADM»", sheet.fund_approval_holder_summary)
+        self.assertIn(self.admin_user.name, sheet.fund_approval_holder_summary)
+        self.assertNotIn(self.manager_user.name, sheet.fund_approval_holder_summary)
+        sheet.with_user(self.admin_user).validate_tier()
+        sheet.invalidate_recordset()
+        area = self._review(sheet, "area")
+        self.assertIn(f"«{area.name}»", sheet.fund_approval_holder_summary)
+        self.assertIn(self.manager_user.name, sheet.fund_approval_holder_summary)
+        sheet.with_user(self.manager_user).validate_tier()
+        sheet.with_user(self.afm_user).validate_tier()
+        sheet.invalidate_recordset()
+        self.assertEqual(sheet.approval_state, "approve")
+        self.assertFalse(sheet.fund_approval_holder_state)
+        self.assertFalse(sheet.fund_approval_holder_summary)
+
+    def test_holder_banner_rejected(self):
+        sheet = self._sheet(area=False)
+        self._submit(sheet)
+        self._reject(sheet, self.admin_user)
+        sheet.invalidate_recordset()
+        self.assertEqual(sheet.fund_approval_holder_state, "rejected")
+        self.assertIn(self.admin_user.name, sheet.fund_approval_holder_summary)
+
     def test_admin_step_skipped_when_admin_creates(self):
         sheet = self._sheet(area=False).with_user(self.admin_user).copy(
             {"name": "Cargado por ADM"}

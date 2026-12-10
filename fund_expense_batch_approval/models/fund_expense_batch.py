@@ -22,7 +22,12 @@ class FundExpenseBatch(models.Model):
 
     _name = "fund.expense.batch"
     _description = "Conformidad de rendiciones"
-    _inherit = ["mail.thread", "mail.activity.mixin", "tier.validation"]
+    _inherit = [
+        "mail.thread",
+        "mail.activity.mixin",
+        "tier.validation",
+        "fund.expense.approval.holder",
+    ]
     _order = "date_to desc, id desc"
 
     _tier_validation_manual_config = False

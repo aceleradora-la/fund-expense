@@ -17,7 +17,8 @@ AREA_FIELDS = {"fund_area_approval", "department_manager_user_id"}
 
 
 class HrExpenseSheet(models.Model):
-    _inherit = "hr.expense.sheet"
+    _name = "hr.expense.sheet"
+    _inherit = ["hr.expense.sheet", "fund.expense.approval.holder"]
 
     # hr_expense_advance_clearing la llama "Clear Advance", igual que el botón.
     advance_sheet_id = fields.Many2one(string="Anticipo a rendir")

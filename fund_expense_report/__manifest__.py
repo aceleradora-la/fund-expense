@@ -4,7 +4,7 @@
     "name": "Fundación - Rendición de fondos",
     "summary": "Anexo I: solicitud y rendición de fondos sobre Gastos, con aprobación "
     "por niveles, revisión de Administración y factura del proveedor",
-    "version": "18.0.1.9.0",
+    "version": "18.0.1.10.0",
     "category": "Human Resources/Expenses",
     "website": "https://github.com/aceleradora-la/fund-expense",
     "author": "aceleradora.la",

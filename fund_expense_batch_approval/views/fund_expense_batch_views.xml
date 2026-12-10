@@ -15,6 +15,18 @@
                     <field name="state" widget="statusbar"/>
                 </header>
                 <sheet>
+                    <!-- Quién tiene la firma ahora (como el cartel de Expedientes). -->
+                    <field name="fund_approval_holder_state" invisible="1"/>
+                    <div class="alert alert-warning d-flex align-items-center" role="alert"
+                         invisible="fund_approval_holder_state != 'pending'">
+                        <i class="fa fa-clock-o me-2" aria-hidden="true"/>
+                        <field name="fund_approval_holder_summary" nolabel="1" readonly="1" class="fw-bold"/>
+                    </div>
+                    <div class="alert alert-danger d-flex align-items-center" role="alert"
+                         invisible="fund_approval_holder_state != 'rejected'">
+                        <i class="fa fa-times-circle me-2" aria-hidden="true"/>
+                        <field name="fund_approval_holder_summary" nolabel="1" readonly="1"/>
+                    </div>
                     <div class="oe_button_box" name="button_box">
                         <button name="action_open_sheets" type="object"
                                 class="oe_stat_button" icon="fa-file-text-o"

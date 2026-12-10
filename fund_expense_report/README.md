@@ -19,6 +19,10 @@ aprobación por niveles (`hr_expense_tier_validation`) y anticipos
     los gastos sueltos de todos los empleados, agrupados por empleado. *Reportes de gastos*
     pasa a ser un desplegable con *Todos los reportes* primero.
   - No usa la lectura automática de tickets (OCR con créditos de Odoo).
+- **Quién tiene la firma:** como en Expedientes, el Anexo en aprobación muestra arriba un cartel
+  amarillo *Esperando aprobación de «paso»: nombres* con el nivel en turno y sus aprobadores, o uno
+  rojo con quién lo rechazó. La conformidad del Gerente (`fund_expense_batch_approval`) muestra el
+  mismo cartel (modelo abstracto `fund.expense.approval.holder`).
 - **Revisión de Administración** (paso 1, grupo *Rendiciones: Administración*): revisa el
   Anexo antes de las firmas y, mientras le toca, **edita** la hoja y sus renglones. Se saltea si
   el Anexo lo creó alguien del grupo.
