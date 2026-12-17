@@ -76,15 +76,16 @@
                 <field name="fund_to_return" invisible="not advance_sheet_id or not fund_to_return"/>
             </field>
             <xpath expr="//page[@name='expenses']" position="after">
-                <page name="itinerary" string="Itinerario" invisible="not fund_use_itinerary">
+                <page name="itinerary" string="Itinerario"
+                      invisible="advance or not fund_use_itinerary">
                     <field name="fund_leg_ids" nolabel="1">
                         <list editable="bottom">
-                            <field name="origin" placeholder="Ciudad y/o país"/>
-                            <field name="departure_date"/>
-                            <field name="departure_hour" widget="float_time"/>
-                            <field name="destination" placeholder="Ciudad y/o país"/>
-                            <field name="arrival_date"/>
-                            <field name="arrival_hour" widget="float_time"/>
+                            <field name="origin" string="Desde" placeholder="Ciudad y/o país"/>
+                            <field name="departure_date" string="Sale"/>
+                            <field name="departure_hour" string="Hora" widget="float_time"/>
+                            <field name="destination" string="Hasta" placeholder="Ciudad y/o país"/>
+                            <field name="arrival_date" string="Llega"/>
+                            <field name="arrival_hour" string="Hora" widget="float_time"/>
                             <field name="travel_mode"/>
                         </list>
                         <form>
@@ -140,11 +141,16 @@
                     'fund_sheet_payment_mode': payment_mode,
                 }</attribute>
             </field>
+            <!-- Un clic en el renglón lo edita ahí mismo: el botón abre el gasto. -->
+            <xpath expr="//field[@name='expense_line_ids']/list" position="attributes">
+                <attribute name="open_form_view">True</attribute>
+            </xpath>
             <xpath expr="//field[@name='expense_line_ids']/list/field[@name='name']" position="after">
-                <field name="fund_event" optional="show"/>
+                <field name="is_editable" column_invisible="True"/>
+                <field name="fund_event" optional="show" column_invisible="parent.advance"/>
                 <field name="fund_prepaid" string="Pagó la empresa" readonly="1" optional="show"
-                       column_invisible="not parent.fund_allow_prepaid"/>
-                <field name="receipt_number" optional="show"/>
+                       column_invisible="parent.advance or not parent.fund_allow_prepaid"/>
+                <field name="receipt_number" optional="show" column_invisible="parent.advance"/>
                 <field name="vendor_id" optional="show"/>
                 <field name="vendor_vat" optional="hide"/>
                 <field name="payment_mode" optional="show"/>
@@ -152,7 +158,12 @@
             <!-- Con importe rendido y aprobado, el subtotal es el aprobado. -->
             <xpath expr="//field[@name='expense_line_ids']/list/field[@name='total_amount']" position="before">
                 <field name="fund_claimed_amount" optional="show"
-                       column_invisible="not parent.fund_use_approved_amount or parent.state == 'draft'"/>
+                       column_invisible="parent.advance or not parent.fund_use_approved_amount or parent.state == 'draft'"/>
+            </xpath>
+            <!-- El núcleo lo deja de solo lectura: Administración corrige acá el
+                 importe en su revisión (el campo entero se bloquea si no le toca). -->
+            <xpath expr="//field[@name='expense_line_ids']/list/field[@name='total_amount_currency']" position="attributes">
+                <attribute name="readonly">not is_editable or product_has_cost or fund_prepaid</attribute>
             </xpath>
         </field>
     </record>

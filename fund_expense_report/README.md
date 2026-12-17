@@ -89,10 +89,10 @@ aprobación por niveles (`hr_expense_tier_validation`) y anticipos
     N° de comprobante ni asiento. Solo se informa; la factura sigue su circuito aparte. Un
     Anexo que solo tiene estos gastos se cierra al aprobarse, sin asiento.
   - **Sin comprobante fiscal:** para gastos sin número (p. ej. Uber). No pide el número, pero
-    para enviar hay que **adjuntar el recibo**.
+    para enviar hay que **adjuntar el recibo** (botón *Adjuntar recibo* en la ventana del gasto).
   - Un gasto en 0 sin *Ya pagado por la empresa* no se puede enviar.
   - **Importe rendido y aprobado:** al enviar se guarda lo que rindió el empleado.
-    Administración, en su revisión, abre el renglón y corrige el total (hasta 0): ese es el
+    Administración, en su revisión, corrige el importe en el mismo renglón (hasta 0): ese es el
     importe aprobado, el que se contabiliza y se paga. Si el Anexo vuelve a borrador, se repone
     lo rendido.
   - **Adelanto:** se pide con un Anexo con anticipo (imprime el Anexo I) y se vincula en
@@ -145,8 +145,9 @@ aprobación por niveles (`hr_expense_tier_validation`) y anticipos
    - En cada **categoría de gasto**, *Rendiciones → Sección del Anexo II*. Sin definir, va a la
      III. Las categorías de viaje, sin impuestos de compra (todo es gasto, sin IVA crédito) y
      sin costo fijo.
-   - **Anticipos:** la cuenta de gasto del producto *Employee Advance* (por cobrar o activo
-     corriente, conciliable) y el **diario de compensación** de la compañía.
+   - **Anticipos:** la cuenta de gasto del producto *Employee Advance* (de tipo **activo
+     corriente** y conciliable; *por cobrar* no sirve: Odoo no la admite en el asiento del
+     anticipo, y se avisa al enviarlo) y el **diario de compensación** de la compañía.
 
 ## Límites
 

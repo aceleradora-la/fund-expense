@@ -561,6 +561,7 @@ class HrExpenseSheet(models.Model):
     def _do_submit(self):
         self._fund_expense_check_type()
         self._fund_expense_check_receipts()
+        self._fund_expense_check_advance_account()
         self._fund_expense_store_claimed()
         res = super()._do_submit()
         # Al enviar se piden las aprobaciones, sin el paso manual de
@@ -657,6 +658,20 @@ class HrExpenseSheet(models.Model):
             line.write({"total_amount_currency": claimed})
             if line.is_multiple_currency:
                 line.write({"total_amount": claimed_company})
+
+    def _fund_expense_check_advance_account(self):
+        """El asiento del anticipo se crea con la última aprobación, y Odoo no
+        admite en él una cuenta por cobrar: mejor avisar al enviar."""
+        for account in self.sudo().expense_line_ids.filtered("advance").account_id:
+            if account.account_type == "asset_receivable":
+                raise UserError(
+                    self.env._(
+                        "La cuenta del anticipo (%s) es de tipo «Por cobrar» y no se "
+                        "puede usar. Pedile a Contabilidad que la pase a activo "
+                        "corriente o que elija otra en el producto del anticipo.",
+                        account.display_name,
+                    )
+                )
 
     def _fund_expense_check_receipts(self):
         """Cada gasto (salvo el anticipo) con N° de comprobante y fecha.

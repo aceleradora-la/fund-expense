@@ -33,8 +33,20 @@
                        invisible="advance or fund_prepaid or fund_no_receipt"
                        required="not advance and not fund_prepaid and not fund_no_receipt"/>
                 <div class="text-muted" colspan="2"
-                     invisible="advance or fund_prepaid or not fund_no_receipt">
+                     invisible="advance or fund_prepaid or not fund_no_receipt or nb_attachment">
                     Adjuntá el recibo: es obligatorio para enviar el Anexo.
+                </div>
+                <div name="fund_receipt" colspan="2" invisible="1"
+                     class="d-flex align-items-center gap-2">
+                    <widget name="attach_document" string="Adjuntar recibo"
+                            action="attach_document" invisible="not is_editable"/>
+                    <button name="action_get_attachment_view" type="object"
+                            class="btn-link d-inline-flex align-items-center gap-1"
+                            icon="fa-paperclip"
+                            invisible="nb_attachment == 0">
+                        <field name="nb_attachment" nolabel="1" readonly="1" class="oe_inline mb-0"/>
+                        <span>adjunto(s)</span>
+                    </button>
                 </div>
             </field>
             <!-- Ya pagado por la empresa: siempre 0. Con el Anexo en revisión, el
@@ -64,6 +76,11 @@
                 <attribute name="invisible">1</attribute>
                 <attribute name="readonly">1</attribute>
             </field>
+            <!-- Esta ventana no tiene la cabecera, donde el núcleo pone el botón
+                 para adjuntar. -->
+            <div name="fund_receipt" position="attributes">
+                <attribute name="invisible">advance</attribute>
+            </div>
         </field>
     </record>
 

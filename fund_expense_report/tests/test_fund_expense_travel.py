@@ -1,7 +1,7 @@
 # Copyright 2026 aceleradora.la
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl.html).
 
-from lxml import html
+from lxml import etree, html
 
 from odoo import Command, fields
 from odoo.exceptions import UserError, ValidationError
@@ -150,6 +150,76 @@ class TestFundExpenseTravel(FundExpenseCommon):
         advance.sudo().action_sheet_move_post()
         self.assertEqual(advance.clearing_residual, amount)
         return advance
+
+    # Pantallas
+
+    def test_reviewer_edits_amount_in_list(self):
+        # La columna es la de la moneda del gasto: la ve quien tiene multimoneda.
+        multi_currency = self.env.ref("base.group_multi_currency")
+        (self.admin_user | self.afm_user).groups_id = [Command.link(multi_currency.id)]
+        sheet = self._travel_sheet(
+            [
+                self._travel_line("Cena", 1000),
+                self._travel_line("Hotel", fund_prepaid=True),
+            ]
+        )
+        self._submit(sheet)
+        dinner = sheet.expense_line_ids.filtered(lambda line: not line.fund_prepaid)
+        index = sheet.expense_line_ids.ids.index(dinner.id)
+        with Form(sheet.with_user(self.admin_user)) as form:
+            with form.expense_line_ids.edit(index) as line:
+                line.total_amount_currency = 700
+            # Ya pagado por la empresa: siempre 0.
+            with form.expense_line_ids.edit(1 - index) as line:
+                with self.assertRaises(AssertionError):
+                    line.total_amount_currency = 10
+        self.assertEqual(dinner.total_amount, 700)
+        self.assertEqual(dinner.price_unit, 700)
+        self.assertEqual(dinner.fund_claimed_amount, 1000)
+        # A quien no le toca, el renglón le queda bloqueado.
+        form = Form(sheet.with_user(self.afm_user))
+        with self.assertRaises(AssertionError):
+            with form.expense_line_ids.edit(index) as line:
+                line.total_amount_currency = 500
+
+    def test_receipt_can_be_attached_from_annex(self):
+        def receipt(xmlid):
+            arch = self.env["hr.expense"].get_view(self.env.ref(xmlid).id)["arch"]
+            return etree.fromstring(arch).xpath("//div[@name='fund_receipt']")[0]
+
+        # El formulario propio ya tiene el botón en la cabecera.
+        own = receipt("hr_expense.hr_expense_view_form")
+        self.assertEqual(own.get("invisible"), "1")
+        annex = receipt("hr_expense.hr_expense_view_form_without_header")
+        self.assertEqual(annex.get("invisible"), "advance")
+        self.assertTrue(annex.xpath("widget[@name='attach_document']"))
+
+    def test_advance_account_cannot_be_receivable(self):
+        product = self.env.ref("hr_expense_advance_clearing.product_emp_advance")
+        account = self.env["account.account"].create(
+            {
+                "name": "Adelantos por cobrar (test)",
+                "code": "118898",
+                "account_type": "asset_receivable",
+                "reconcile": True,
+            }
+        )
+        product.with_company(self.company).property_account_expense_id = account
+        advance = self._travel_sheet(
+            [
+                self._travel_line(
+                    "Adelanto",
+                    100,
+                    product,
+                    advance=True,
+                    receipt_number=False,
+                    account_id=account.id,
+                )
+            ],
+            advance=True,
+        )
+        with self.assertRaisesRegex(UserError, "Por cobrar"):
+            self._submit(advance)
 
     # Tipos
 
