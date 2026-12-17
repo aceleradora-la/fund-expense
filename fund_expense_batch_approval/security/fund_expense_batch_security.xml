@@ -96,4 +96,24 @@
         <field name="perm_create" eval="False"/>
         <field name="perm_unlink" eval="False"/>
     </record>
+
+    <!-- Itinerario de los viajes que están en conformidades -->
+    <record id="rule_fund_expense_leg_batch_reviewer" model="ir.rule">
+        <field name="name">Itinerario: visible para quien da la conformidad</field>
+        <field name="model_id" ref="fund_expense_report.model_fund_expense_leg"/>
+        <field name="groups" eval="[Command.link(ref('base.group_user'))]"/>
+        <field name="domain_force">[('sheet_id.fund_batch_line_ids.batch_id.review_ids.reviewer_ids', 'in', [user.id])]</field>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+    <record id="rule_fund_expense_leg_batch_approver" model="ir.rule">
+        <field name="name">Itinerario: el Gerente ve los que están en conformidades</field>
+        <field name="model_id" ref="fund_expense_report.model_fund_expense_leg"/>
+        <field name="groups" eval="[Command.link(ref('group_fund_expense_batch_approver'))]"/>
+        <field name="domain_force">[('sheet_id.fund_batch_line_ids', '!=', False)]</field>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
 </odoo>

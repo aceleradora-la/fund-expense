@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+    <record id="fund_expense_type_fixed_fund" model="fund.expense.type">
+        <field name="name">Fondo fijo</field>
+        <field name="sequence">10</field>
+        <field name="report_id" ref="action_report_fund_expense_anexo"/>
+    </record>
+    <record id="fund_expense_type_travel" model="fund.expense.type">
+        <field name="name">Viajes</field>
+        <field name="sequence">20</field>
+        <field name="report_id" ref="action_report_fund_expense_anexo_travel"/>
+        <field name="payment_mode">own_account</field>
+        <field name="allow_prepaid" eval="True"/>
+        <field name="allow_no_receipt" eval="True"/>
+        <field name="use_approved_amount" eval="True"/>
+        <field name="use_itinerary" eval="True"/>
+    </record>
+</odoo>

@@ -67,6 +67,7 @@
                                     <field name="sheet_id"
                                            domain="[('company_id', '=', parent.company_id), ('approval_state', '=', 'approve'), ('fund_batch_line_ids', '=', False), ('id', 'not in', parent.selected_sheet_ids)]"
                                            options="{'no_create': True}"/>
+                                    <field name="fund_type_id" optional="show"/>
                                     <field name="employee_id"/>
                                     <field name="department_id"/>
                                     <field name="approval_day"/>

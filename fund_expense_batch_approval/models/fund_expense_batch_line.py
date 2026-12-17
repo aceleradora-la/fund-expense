@@ -41,6 +41,7 @@ class FundExpenseBatchLine(models.Model):
         store=True,
         compute_sudo=True,
     )
+    fund_type_id = fields.Many2one(related="sheet_id.fund_type_id", string="Tipo")
     payment_mode = fields.Selection(related="sheet_id.payment_mode")
     fund_source = fields.Selection(related="sheet_id.fund_source", string="Fondos")
     sheet_state = fields.Selection(related="sheet_id.state", string="Estado del Anexo")

@@ -8,23 +8,61 @@
             <!-- En las rendiciones el proveedor va siempre, no solo si paga la empresa.
                  Sin alta rápida: un proveedor nuevo se da de alta con su CUIT. -->
             <field name="vendor_id" position="attributes">
-                <attribute name="invisible">advance</attribute>
+                <attribute name="invisible">advance or fund_prepaid</attribute>
                 <attribute name="context">{'res_partner_search_mode': 'supplier'}</attribute>
                 <attribute name="options">{'no_quick_create': True}</attribute>
             </field>
             <field name="vendor_id" position="before">
+                <field name="fund_allow_prepaid" invisible="1"/>
+                <field name="fund_allow_no_receipt" invisible="1"/>
+                <!-- Se propone el primero de la lista de tipos; en un Anexo,
+                     es el del Anexo. -->
+                <field name="fund_type_id" readonly="sheet_id or not is_editable"
+                       options="{'no_create': True, 'no_open': True}"/>
+                <field name="fund_prepaid" readonly="not is_editable"
+                       invisible="advance or not fund_allow_prepaid"/>
+                <field name="fund_no_receipt" readonly="not is_editable"
+                       invisible="advance or fund_prepaid or not fund_allow_no_receipt"/>
                 <field name="fund_event" invisible="advance"
                        placeholder="p. ej. Viaje a Córdoba, Congreso ..."/>
             </field>
             <!-- advance ya está en el formulario (hr_expense_advance_clearing). -->
             <field name="vendor_id" position="after">
-                <field name="vendor_vat" invisible="advance or not vendor_id"/>
-                <field name="receipt_number" invisible="advance" required="not advance"/>
+                <field name="vendor_vat" invisible="advance or fund_prepaid or not vendor_id"/>
+                <field name="receipt_number"
+                       invisible="advance or fund_prepaid or fund_no_receipt"
+                       required="not advance and not fund_prepaid and not fund_no_receipt"/>
+                <div class="text-muted" colspan="2"
+                     invisible="advance or fund_prepaid or not fund_no_receipt">
+                    Adjuntá el recibo: es obligatorio para enviar el Anexo.
+                </div>
             </field>
+            <!-- Ya pagado por la empresa: siempre 0. Con el Anexo en revisión, el
+                 total es el importe aprobado. -->
+            <field name="total_amount_currency" position="attributes">
+                <attribute name="readonly">not is_editable or fund_prepaid</attribute>
+            </field>
+            <xpath expr="//label[@for='tax_ids']" position="before">
+                <field name="fund_claimed_amount_currency"
+                       invisible="not fund_claimed_amount_currency"/>
+            </xpath>
             <!-- N° de comprobante y fecha obligatorios; el proveedor no (puede no
                  estar dado de alta: la factura usa el de la categoría). -->
             <field name="date" position="attributes">
                 <attribute name="required">1</attribute>
+            </field>
+        </field>
+    </record>
+
+    <!-- Dentro de un Anexo, el tipo es el del Anexo. -->
+    <record id="hr_expense_view_form_without_header_fund" model="ir.ui.view">
+        <field name="name">hr.expense.view.form.without.header.fund</field>
+        <field name="model">hr.expense</field>
+        <field name="inherit_id" ref="hr_expense.hr_expense_view_form_without_header"/>
+        <field name="arch" type="xml">
+            <field name="fund_type_id" position="attributes">
+                <attribute name="invisible">1</attribute>
+                <attribute name="readonly">1</attribute>
             </field>
         </field>
     </record>
@@ -35,6 +73,7 @@
         <field name="inherit_id" ref="hr_expense.hr_expense_view_expenses_analysis_tree"/>
         <field name="arch" type="xml">
             <field name="name" position="after">
+                <field name="fund_type_id" optional="show" readonly="sheet_id or not is_editable"/>
                 <field name="fund_event" optional="show" readonly="not is_editable"/>
             </field>
         </field>
@@ -47,10 +86,13 @@
         <field name="arch" type="xml">
             <field name="employee_id" position="after">
                 <field name="fund_event"/>
+                <field name="fund_type_id"/>
             </field>
             <filter name="employee" position="after">
                 <filter string="Viaje o evento" name="fund_event"
                         context="{'group_by': 'fund_event'}"/>
+                <filter string="Tipo de rendición" name="fund_type"
+                        context="{'group_by': 'fund_type_id'}"/>
             </filter>
         </field>
     </record>

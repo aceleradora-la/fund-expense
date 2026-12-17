@@ -267,7 +267,10 @@ class TestFundExpenseReport(FundExpenseCommon):
             )["arch"]
         )
         receipt = form.xpath("//field[@name='receipt_number']")[0]
-        self.assertEqual(receipt.get("required"), "not advance")
+        self.assertEqual(
+            receipt.get("required"),
+            "not advance and not fund_prepaid and not fund_no_receipt",
+        )
         self.assertEqual(form.xpath("//field[@name='date']")[0].get("required"), "1")
         self.assertFalse(form.xpath("//field[@name='vendor_id']")[0].get("required"))
 

@@ -39,4 +39,28 @@
         <field name="perm_create" eval="False"/>
         <field name="perm_unlink" eval="False"/>
     </record>
+
+    <!-- Itinerario: el de cada uno, el de lo que se aprueba (solo lectura) y
+         todos para los aprobadores de Gastos. -->
+    <record id="rule_fund_expense_leg_own" model="ir.rule">
+        <field name="name">Itinerario: el de sus rendiciones</field>
+        <field name="model_id" ref="model_fund_expense_leg"/>
+        <field name="groups" eval="[Command.link(ref('base.group_user'))]"/>
+        <field name="domain_force">[('sheet_id.employee_id.user_id', '=', user.id)]</field>
+    </record>
+    <record id="rule_fund_expense_leg_reviewer" model="ir.rule">
+        <field name="name">Itinerario: visible para sus aprobadores</field>
+        <field name="model_id" ref="model_fund_expense_leg"/>
+        <field name="groups" eval="[Command.link(ref('base.group_user'))]"/>
+        <field name="domain_force">['|', ('sheet_id.department_manager_user_id', '=', user.id), ('sheet_id.review_ids.reviewer_ids', 'in', [user.id])]</field>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+    <record id="rule_fund_expense_leg_user" model="ir.rule">
+        <field name="name">Itinerario: todos para los aprobadores de Gastos</field>
+        <field name="model_id" ref="model_fund_expense_leg"/>
+        <field name="groups" eval="[Command.link(ref('hr_expense.group_hr_expense_user'))]"/>
+        <field name="domain_force">[(1, '=', 1)]</field>
+    </record>
 </odoo>

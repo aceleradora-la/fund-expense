@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="fund_expense_type_view_form" model="ir.ui.view">
+        <field name="name">fund.expense.type.form</field>
+        <field name="model">fund.expense.type</field>
+        <field name="arch" type="xml">
+            <form string="Tipo de rendición">
+                <sheet>
+                    <widget name="web_ribbon" title="Archivado" bg_color="text-bg-danger" invisible="active"/>
+                    <field name="active" invisible="1"/>
+                    <div class="oe_title">
+                        <label for="name"/>
+                        <h1><field name="name" placeholder="p. ej. Viajes"/></h1>
+                    </div>
+                    <group>
+                        <group string="Anexo">
+                            <field name="report_id" options="{'no_create': True}"/>
+                            <field name="payment_mode" placeholder="Según quién carga"/>
+                        </group>
+                        <group string="Qué admite">
+                            <field name="allow_prepaid"/>
+                            <field name="allow_no_receipt"/>
+                            <field name="use_approved_amount"/>
+                            <field name="use_itinerary"/>
+                        </group>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="fund_expense_type_view_list" model="ir.ui.view">
+        <field name="name">fund.expense.type.list</field>
+        <field name="model">fund.expense.type</field>
+        <field name="arch" type="xml">
+            <list string="Tipos de rendición">
+                <field name="sequence" widget="handle"/>
+                <field name="name"/>
+                <field name="report_id"/>
+                <field name="payment_mode"/>
+                <field name="allow_prepaid"/>
+                <field name="allow_no_receipt"/>
+                <field name="use_approved_amount"/>
+                <field name="use_itinerary"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="action_fund_expense_type" model="ir.actions.act_window">
+        <field name="name">Tipos de rendición</field>
+        <field name="res_model">fund.expense.type</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Crear un tipo de rendición</p>
+            <p>
+                El tipo define qué PDF imprime el Anexo y qué admite. El primero de la
+                lista es el que se propone.
+            </p>
+        </field>
+    </record>
+
+    <menuitem id="menu_fund_expense_type"
+              name="Tipos de rendición"
+              parent="hr_expense.menu_hr_expense_configuration"
+              action="action_fund_expense_type"
+              groups="fund_expense_report.group_fund_expense_afm"
+              sequence="15"/>
+</odoo>

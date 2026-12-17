@@ -21,6 +21,10 @@
                 <attribute name="invisible">state != 'approve' or payment_mode == 'company_account'</attribute>
             </button>
             <xpath expr="//div[@name='button_box']" position="before">
+                <div class="alert alert-info" role="status" invisible="not fund_open_advance_notice">
+                    Hay anticipos sin rendir: <field name="fund_open_advance_notice" nolabel="1" readonly="1" class="fw-bold"/>.
+                    Si este Anexo rinde uno, elegilo en <b>Anticipo a rendir</b>.
+                </div>
                 <!-- Quién tiene la firma ahora (como el cartel de Expedientes). -->
                 <field name="fund_approval_holder_state" invisible="1"/>
                 <div class="alert alert-warning d-flex align-items-center" role="alert"
@@ -52,6 +56,58 @@
             <field name="user_id" position="attributes">
                 <attribute name="invisible">1</attribute>
             </field>
+            <field name="employee_id" position="before">
+                <field name="fund_allow_prepaid" invisible="1"/>
+                <field name="fund_allow_no_receipt" invisible="1"/>
+                <field name="fund_use_approved_amount" invisible="1"/>
+                <field name="fund_use_itinerary" invisible="1"/>
+                <field name="fund_type_id" required="1"
+                       options="{'no_create': True, 'no_open': True}"
+                       readonly="state not in ('draft', 'submit')"/>
+            </field>
+            <!-- OCA lo bloquea al guardar: si la persona se olvidó de elegirlo,
+                 tenía que cargar todo de nuevo. -->
+            <field name="advance_sheet_id" position="attributes">
+                <attribute name="readonly">state not in ('draft', 'submit')</attribute>
+            </field>
+            <field name="amount_residual" position="after">
+                <field name="fund_advance_amount" invisible="not advance_sheet_id"/>
+                <field name="fund_to_reimburse" invisible="not advance_sheet_id or fund_to_return"/>
+                <field name="fund_to_return" invisible="not advance_sheet_id or not fund_to_return"/>
+            </field>
+            <xpath expr="//page[@name='expenses']" position="after">
+                <page name="itinerary" string="Itinerario" invisible="not fund_use_itinerary">
+                    <field name="fund_leg_ids" nolabel="1">
+                        <list editable="bottom">
+                            <field name="origin" placeholder="Ciudad y/o país"/>
+                            <field name="departure_date"/>
+                            <field name="departure_hour" widget="float_time"/>
+                            <field name="destination" placeholder="Ciudad y/o país"/>
+                            <field name="arrival_date"/>
+                            <field name="arrival_hour" widget="float_time"/>
+                            <field name="travel_mode"/>
+                        </list>
+                        <form>
+                            <group>
+                                <group>
+                                    <field name="origin"/>
+                                    <field name="departure_date"/>
+                                    <field name="departure_hour" widget="float_time"/>
+                                </group>
+                                <group>
+                                    <field name="destination"/>
+                                    <field name="arrival_date"/>
+                                    <field name="arrival_hour" widget="float_time"/>
+                                </group>
+                                <field name="travel_mode"/>
+                            </group>
+                        </form>
+                    </field>
+                    <group>
+                        <field name="fund_travel_days"/>
+                    </group>
+                </page>
+            </xpath>
             <field name="user_id" position="after">
                 <!-- Lo decide Administración; el resto lo ve. -->
                 <field name="fund_area_approval"
@@ -80,16 +136,35 @@
                     'form_view_ref' : 'hr_expense.hr_expense_view_form_without_header',
                     'default_company_id': company_id,
                     'default_employee_id': employee_id,
+                    'default_fund_type_id': fund_type_id,
                     'fund_sheet_payment_mode': payment_mode,
                 }</attribute>
             </field>
             <xpath expr="//field[@name='expense_line_ids']/list/field[@name='name']" position="after">
                 <field name="fund_event" optional="show"/>
+                <field name="fund_prepaid" string="Pagó la empresa" readonly="1" optional="show"
+                       column_invisible="not parent.fund_allow_prepaid"/>
                 <field name="receipt_number" optional="show"/>
                 <field name="vendor_id" optional="show"/>
                 <field name="vendor_vat" optional="hide"/>
                 <field name="payment_mode" optional="show"/>
             </xpath>
+            <!-- Con importe rendido y aprobado, el subtotal es el aprobado. -->
+            <xpath expr="//field[@name='expense_line_ids']/list/field[@name='total_amount']" position="before">
+                <field name="fund_claimed_amount" optional="show"
+                       column_invisible="not parent.fund_use_approved_amount or parent.state == 'draft'"/>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_hr_expense_sheet_list_fund" model="ir.ui.view">
+        <field name="name">hr.expense.sheet.list.fund</field>
+        <field name="model">hr.expense.sheet</field>
+        <field name="inherit_id" ref="hr_expense.view_hr_expense_sheet_tree"/>
+        <field name="arch" type="xml">
+            <field name="name" position="after">
+                <field name="fund_type_id" optional="show" readonly="1"/>
+            </field>
         </field>
     </record>
 
@@ -99,6 +174,9 @@
         <field name="inherit_id" ref="hr_expense.hr_expense_sheet_view_search"/>
         <field name="arch" type="xml">
             <xpath expr="//search" position="inside">
+                <field name="fund_type_id"/>
+                <filter string="Tipo de rendición" name="group_fund_type"
+                        context="{'group_by': 'fund_type_id'}"/>
                 <separator/>
                 <filter string="Fondo fijo" name="fund_fondo_fijo"
                         domain="[('fund_source', '=', 'fondo_fijo')]"/>

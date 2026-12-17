@@ -73,6 +73,7 @@
                     <thead>
                         <tr>
                             <th>Anexo</th>
+                            <th>Tipo</th>
                             <th>Aprobado</th>
                             <th>Empleado</th>
                             <th>Área</th>
@@ -85,6 +86,7 @@
                     <tbody>
                         <tr t-foreach="o.line_ids" t-as="line">
                             <td><span t-field="line.sheet_id.name"/></td>
+                            <td><span t-field="line.fund_type_id"/></td>
                             <td><span t-field="line.approval_day"/></td>
                             <td><span t-field="line.employee_id"/></td>
                             <td><span t-field="line.department_id"/></td>
@@ -99,7 +101,7 @@
                     </tbody>
                     <tfoot>
                         <tr>
-                            <td colspan="6"><strong>Total (<t t-out="len(o.line_ids)"/> Anexos)</strong></td>
+                            <td colspan="7"><strong>Total (<t t-out="len(o.line_ids)"/> Anexos)</strong></td>
                             <td class="text-end">
                                 <strong t-field="o.amount_total"
                                         t-options="{'widget': 'monetary', 'display_currency': o.currency_id}"/>

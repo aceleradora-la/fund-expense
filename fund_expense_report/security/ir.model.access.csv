@@ -1,0 +1,4 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_fund_expense_type_user,fund.expense.type user,model_fund_expense_type,base.group_user,1,0,0,0
+access_fund_expense_type_afm,fund.expense.type afm,model_fund_expense_type,fund_expense_report.group_fund_expense_afm,1,1,1,1
+access_fund_expense_leg_user,fund.expense.leg user,model_fund_expense_leg,base.group_user,1,1,1,1

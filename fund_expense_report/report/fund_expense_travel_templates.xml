@@ -1,0 +1,225 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="action_report_fund_expense_anexo_travel" model="ir.actions.report">
+        <field name="name">Anexo II - Rendición de gastos de viaje y viáticos</field>
+        <field name="paperformat_id" ref="paperformat_fund_expense_portrait"/>
+        <field name="model">hr.expense.sheet</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">fund_expense_report.report_fund_expense_anexo_travel</field>
+        <field name="report_file">fund_expense_report.report_fund_expense_anexo_travel</field>
+        <field name="print_report_name">'Anexo II - %s' % (object.name)</field>
+        <field name="binding_model_id" ref="hr_expense.model_hr_expense_sheet"/>
+        <field name="binding_type">report</field>
+    </record>
+
+    <!-- El menú Imprimir ofrece solo el Anexo del tipo de rendición. -->
+    <record id="action_report_fund_expense_anexo" model="ir.actions.report">
+        <field name="domain" eval="str([('fund_report_id', '=', ref('fund_expense_report.action_report_fund_expense_anexo'))])"/>
+    </record>
+    <record id="action_report_fund_expense_anexo_travel" model="ir.actions.report">
+        <field name="domain" eval="str([('fund_report_id', '=', ref('fund_expense_report.action_report_fund_expense_anexo_travel'))])"/>
+    </record>
+
+    <template id="report_fund_expense_anexo_travel_document">
+        <t t-call="web.external_layout">
+            <t t-set="o" t-value="o.with_context(lang=o.employee_id.work_contact_id.lang or o.env.lang)"/>
+            <t t-set="currency" t-value="o.company_id.currency_id"/>
+            <t t-set="money" t-value="{'widget': 'monetary', 'display_currency': currency}"/>
+            <t t-set="approved" t-value="o._fund_expense_amounts_approved()"/>
+            <t t-set="sections" t-value="o._fund_expense_sections()"/>
+            <div class="page fe-travel" style="font-size: 0.85rem;">
+                <style>
+                    .fe-travel table.fe-grid {
+                        width: 100%; margin-bottom: 10px;
+                        border-collapse: collapse !important;
+                        border: 1px solid #444 !important;
+                        border-radius: 0 !important;
+                        overflow: visible !important;
+                    }
+                    .fe-travel table.fe-grid th,
+                    .fe-travel table.fe-grid td {
+                        border: 1px solid #444 !important;
+                        border-radius: 0 !important;
+                        padding: 3px 6px;
+                        vertical-align: top;
+                        background: #fff !important;
+                        color: #000 !important;
+                    }
+                    .fe-travel table.fe-grid th {
+                        background: #ececec !important;
+                        font-weight: bold;
+                    }
+                    .fe-travel table.fe-grid tr { page-break-inside: avoid; }
+                </style>
+                <h4 class="text-center mb-3">ANEXO II - RENDICIÓN DE GASTOS DE VIAJE Y VIÁTICOS</h4>
+
+                <table class="fe-grid">
+                    <tr>
+                        <th style="width: 30%;">NOMBRE DEL BENEFICIARIO:</th>
+                        <td><span t-field="o.employee_id"/></td>
+                    </tr>
+                    <tr>
+                        <th>FECHA:</th>
+                        <td><span t-field="o.create_date" t-options="{'widget': 'date'}"/></td>
+                    </tr>
+                    <tr>
+                        <th>CONCEPTO:</th>
+                        <td><span t-field="o.name"/></td>
+                    </tr>
+                </table>
+
+                <!-- Secciones I a III: gastos -->
+                <table class="fe-grid" t-foreach="sections" t-as="section">
+                    <thead>
+                        <tr>
+                            <th style="width: 14%;">Sección <t t-out="section['number']"/></th>
+                            <th t-out="section['title']"/>
+                            <th class="text-end" style="width: 18%;">Importe</th>
+                            <th class="text-end" style="width: 18%;">Importe aprobado</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr t-foreach="section['lines']" t-as="line">
+                            <td><span t-field="line.date"/></td>
+                            <td>
+                                <span t-field="line.name"/>
+                                <t t-if="line.vendor_id and not line.fund_prepaid"> - <span t-field="line.vendor_id.name"/></t>
+                                <small t-if="line.fund_prepaid"><br/>Pagado por la empresa</small>
+                                <small t-elif="line.fund_no_receipt"><br/>Sin comprobante fiscal (recibo adjunto)</small>
+                                <small t-elif="line.receipt_number"><br/>Comprobante <span t-field="line.receipt_number"/></small>
+                                <small t-if="line.currency_id != currency">
+                                    <br/><span t-out="line.fund_claimed_amount_currency or line.total_amount_currency"
+                                               t-options="{'widget': 'monetary', 'display_currency': line.currency_id}"/>
+                                </small>
+                            </td>
+                            <td class="text-end">
+                                <t t-if="line.fund_prepaid">-</t>
+                                <span t-else="" t-out="line._fund_expense_claimed()" t-options="money"/>
+                            </td>
+                            <td class="text-end">
+                                <t t-if="line.fund_prepaid">-</t>
+                                <span t-elif="approved" t-out="line.total_amount" t-options="money"/>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td/>
+                            <td class="text-end"><strong>SUBTOTAL SECCIÓN <t t-out="section['number']"/></strong></td>
+                            <td class="text-end"><strong t-out="section['claimed']" t-options="money"/></td>
+                            <td class="text-end"><strong t-if="approved" t-out="section['approved']" t-options="money"/></td>
+                        </tr>
+                    </tbody>
+                </table>
+
+                <!-- Sección IV: el anticipo que se rinde -->
+                <table class="fe-grid">
+                    <thead>
+                        <tr>
+                            <th style="width: 14%;">Sección IV</th>
+                            <th>ADELANTOS RECIBIDOS - CONCEPTO</th>
+                            <th class="text-end" style="width: 36%;">Importe</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr t-if="o.advance_sheet_id">
+                            <td><span t-field="o.sudo().advance_sheet_id.create_date" t-options="{'widget': 'date'}"/></td>
+                            <td><span t-field="o.sudo().advance_sheet_id.name"/></td>
+                            <td class="text-end"><span t-out="o.fund_advance_amount" t-options="money"/></td>
+                        </tr>
+                        <tr t-else="">
+                            <td/>
+                            <td>Sin adelantos</td>
+                            <td class="text-end">-</td>
+                        </tr>
+                    </tbody>
+                </table>
+
+                <!-- Sección V: itinerario -->
+                <table class="fe-grid" t-if="o.fund_use_itinerary">
+                    <thead>
+                        <tr>
+                            <th style="width: 40%;">Sección V - CIUDAD Y/O PAÍS DE PARTIDA (P) Y DE LLEGADA (LL)</th>
+                            <th>Modo de viaje</th>
+                            <th>Fecha</th>
+                            <th>Hora</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <t t-foreach="o.fund_leg_ids" t-as="leg">
+                            <tr>
+                                <td>P: <span t-field="leg.origin"/></td>
+                                <td rowspan="2"><span t-field="leg.travel_mode"/></td>
+                                <td><span t-field="leg.departure_date"/></td>
+                                <td><span t-if="leg.departure_hour" t-field="leg.departure_hour" t-options="{'widget': 'float_time'}"/></td>
+                            </tr>
+                            <tr>
+                                <td>LL: <span t-field="leg.destination"/></td>
+                                <td><span t-field="leg.arrival_date"/></td>
+                                <td><span t-if="leg.arrival_hour" t-field="leg.arrival_hour" t-options="{'widget': 'float_time'}"/></td>
+                            </tr>
+                        </t>
+                        <tr>
+                            <td colspan="3"><strong>Total de días</strong></td>
+                            <td><t t-if="o.fund_travel_days" t-out="o.fund_travel_days"/></td>
+                        </tr>
+                    </tbody>
+                </table>
+
+                <div style="page-break-inside: avoid;">
+                    <!-- Cierre: con el importe aprobado, que es el que se paga -->
+                    <table class="fe-grid" style="width: 55%; margin-left: 45%;">
+                        <tr t-foreach="sections" t-as="section">
+                            <td>Subtotal sección <t t-out="section['number']"/></td>
+                            <td class="text-end"><span t-out="section['approved']" t-options="money"/></td>
+                        </tr>
+                        <tr>
+                            <th>SUBTOTAL<t t-if="approved"> APROBADO</t></th>
+                            <th class="text-end"><span t-out="o.total_amount" t-options="money"/></th>
+                        </tr>
+                        <tr>
+                            <td>ADELANTO</td>
+                            <td class="text-end"><span t-out="o.fund_advance_amount" t-options="money"/></td>
+                        </tr>
+                        <tr>
+                            <th t-if="o.fund_to_return">TOTAL A DEVOLVER POR EL BENEFICIARIO</th>
+                            <th t-else="">TOTAL A REINTEGRAR</th>
+                            <th class="text-end"><span t-out="o.fund_to_return or o.fund_to_reimburse" t-options="money"/></th>
+                        </tr>
+                    </table>
+
+                    <t t-set="area_review" t-value="o._fund_expense_signature('area')"/>
+                    <t t-set="afm_review" t-value="o._fund_expense_signature('afm')"/>
+                    <table class="fe-grid">
+                        <tr>
+                            <t t-call="fund_expense_report.fund_expense_anexo_signature">
+                                <t t-set="title">BENEFICIARIO</t>
+                                <t t-set="name" t-value="o.employee_id.name"/>
+                                <t t-set="date" t-value="o.create_date"/>
+                                <t t-set="note" t-value="False"/>
+                            </t>
+                            <t t-if="o.fund_area_approval or area_review" t-call="fund_expense_report.fund_expense_anexo_signature">
+                                <t t-set="title">RESPONSABLE ÁREA</t>
+                                <t t-set="name" t-value="area_review.done_by.name"/>
+                                <t t-set="date" t-value="area_review.reviewed_date"/>
+                                <t t-set="note" t-value="not area_review and not o.department_manager_user_id and o._fund_expense_area_note()"/>
+                            </t>
+                            <t t-call="fund_expense_report.fund_expense_anexo_signature">
+                                <t t-set="title">GERENTE DE ADM. Y FINANZAS</t>
+                                <t t-set="name" t-value="afm_review.done_by.name"/>
+                                <t t-set="date" t-value="afm_review.reviewed_date"/>
+                                <t t-set="note" t-value="False"/>
+                            </t>
+                        </tr>
+                    </table>
+                </div>
+            </div>
+        </t>
+    </template>
+
+    <template id="report_fund_expense_anexo_travel">
+        <t t-call="web.html_container">
+            <t t-foreach="docs" t-as="o">
+                <t t-call="fund_expense_report.report_fund_expense_anexo_travel_document"/>
+            </t>
+        </t>
+    </template>
+</odoo>

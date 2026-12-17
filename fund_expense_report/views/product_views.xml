@@ -9,6 +9,7 @@
                 <group string="Rendiciones" name="fund_expense">
                     <field name="fund_expense_vendor_id"
                            context="{'res_partner_search_mode': 'supplier'}"/>
+                    <field name="fund_expense_section"/>
                 </group>
             </xpath>
         </field>

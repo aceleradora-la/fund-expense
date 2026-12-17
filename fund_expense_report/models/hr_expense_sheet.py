@@ -5,21 +5,71 @@ from collections import defaultdict
 
 from odoo import Command, api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
-from odoo.tools.misc import clean_context, format_date
+from odoo.tools.misc import clean_context, format_amount, format_date
 
 from .account_journal import FUND_SOURCES
+from .product_template import FUND_EXPENSE_SECTIONS
 
 AFM_GROUP = "fund_expense_report.group_fund_expense_afm"
 ADMIN_GROUP = "fund_expense_report.group_fund_expense_admin"
 # Lo que Administración define sobre la firma del área, también con el Anexo
 # en aprobación.
 AREA_FIELDS = {"fund_area_approval", "department_manager_user_id"}
+# El pedido de fondos, y lo que se imprime si el tipo no dice otra cosa.
+ANEXO_I_REPORT = "fund_expense_report.action_report_fund_expense_anexo"
 
 
 class HrExpenseSheet(models.Model):
     _name = "hr.expense.sheet"
     _inherit = ["hr.expense.sheet", "fund.expense.approval.holder"]
 
+    fund_type_id = fields.Many2one(
+        comodel_name="fund.expense.type",
+        string="Tipo de rendición",
+        default=lambda self: self.env["fund.expense.type"]._get_default(),
+        ondelete="restrict",
+        tracking=True,
+        help="Define qué PDF imprime el Anexo y qué admite.",
+    )
+    fund_allow_prepaid = fields.Boolean(related="fund_type_id.allow_prepaid")
+    fund_allow_no_receipt = fields.Boolean(related="fund_type_id.allow_no_receipt")
+    fund_use_approved_amount = fields.Boolean(
+        related="fund_type_id.use_approved_amount"
+    )
+    fund_use_itinerary = fields.Boolean(related="fund_type_id.use_itinerary")
+    fund_report_id = fields.Many2one(
+        comodel_name="ir.actions.report",
+        string="PDF del Anexo",
+        compute="_compute_fund_report_id",
+        help="De los Anexos, el menú Imprimir ofrece solo este.",
+    )
+    fund_leg_ids = fields.One2many(
+        comodel_name="fund.expense.leg",
+        inverse_name="sheet_id",
+        string="Itinerario",
+        copy=False,
+    )
+    fund_travel_days = fields.Integer(
+        string="Total de días",
+        compute="_compute_fund_travel_days",
+        help="De la primera partida a la última llegada, contando ambos días.",
+    )
+    fund_advance_amount = fields.Monetary(
+        string="Adelanto recibido",
+        compute="_compute_fund_advance_amount",
+        store=True,
+        compute_sudo=True,
+        help="Lo que faltaba rendir del anticipo al aprobarse este Anexo.",
+    )
+    fund_to_reimburse = fields.Monetary(
+        string="A reintegrar al empleado", compute="_compute_fund_balance"
+    )
+    fund_to_return = fields.Monetary(
+        string="A devolver por el empleado", compute="_compute_fund_balance"
+    )
+    fund_open_advance_notice = fields.Char(
+        string="Anticipos sin rendir", compute="_compute_fund_open_advance_notice"
+    )
     # hr_expense_advance_clearing la llama "Clear Advance", igual que el botón.
     advance_sheet_id = fields.Many2one(string="Anticipo a rendir")
     department_manager_user_id = fields.Many2one(
@@ -85,6 +135,92 @@ class HrExpenseSheet(models.Model):
         compute="_compute_fund_bill_count",
         compute_sudo=True,
     )
+
+    @api.depends("fund_type_id.report_id", "advance")
+    def _compute_fund_report_id(self):
+        anexo_i = self.env.ref(ANEXO_I_REPORT)
+        for sheet in self:
+            sheet.fund_report_id = (
+                not sheet.advance and sheet.fund_type_id.report_id
+            ) or anexo_i
+
+    @api.depends("fund_leg_ids.departure_date", "fund_leg_ids.arrival_date")
+    def _compute_fund_travel_days(self):
+        for sheet in self:
+            dates = [
+                date
+                for leg in sheet.fund_leg_ids
+                for date in (leg.departure_date, leg.arrival_date)
+                if date
+            ]
+            sheet.fund_travel_days = (max(dates) - min(dates)).days + 1 if dates else 0
+
+    @api.depends("advance_sheet_id.clearing_residual", "approval_state")
+    def _compute_fund_advance_amount(self):
+        for sheet in self:
+            if sheet.advance_sheet_id and sheet.approval_state in ("approve", "cancel"):
+                # Al contabilizar, el saldo del anticipo baja: queda el que había.
+                sheet.fund_advance_amount = sheet.fund_advance_amount
+                continue
+            sheet.fund_advance_amount = sheet.advance_sheet_id.clearing_residual
+
+    @api.depends("fund_advance_amount", "total_amount")
+    def _compute_fund_balance(self):
+        for sheet in self:
+            balance = sheet.total_amount - sheet.fund_advance_amount
+            sheet.fund_to_reimburse = max(balance, 0.0)
+            sheet.fund_to_return = max(-balance, 0.0)
+
+    @api.depends(
+        "employee_id", "advance", "advance_sheet_id", "payment_mode", "approval_state"
+    )
+    def _compute_fund_open_advance_notice(self):
+        """Aviso (no bloquea): hay un anticipo sin rendir y no se lo vinculó."""
+        for sheet in self:
+            sheet.fund_open_advance_notice = False
+            if (
+                sheet.advance
+                or sheet.advance_sheet_id
+                or sheet.payment_mode == "company_account"
+                or sheet.approval_state not in (False, "submit")
+                or not sheet.employee_id
+            ):
+                continue
+            advances = self.sudo().search(
+                [
+                    ("advance", "=", True),
+                    ("employee_id", "in", sheet.employee_id._origin.ids),
+                    ("clearing_residual", ">", 0.0),
+                ]
+            )
+            sheet.fund_open_advance_notice = ", ".join(
+                "%s (%s)"
+                % (
+                    advance.name,
+                    format_amount(
+                        self.env,
+                        advance.clearing_residual,
+                        advance.company_id.currency_id,
+                    ),
+                )
+                for advance in advances
+            )
+
+    @api.onchange("fund_type_id")
+    def _onchange_fund_type_id(self):
+        payment_mode = self.fund_type_id.payment_mode
+        if not payment_mode or self.advance or self.state != "draft":
+            return
+        for expense in self.expense_line_ids:
+            if expense.payment_mode != payment_mode:
+                expense.payment_mode = payment_mode
+
+    def open_clear_advance(self):
+        # La rendición es del mismo tipo que el anticipo.
+        result = super().open_clear_advance()
+        if self.fund_type_id:
+            result["context"]["default_fund_type_id"] = self.fund_type_id.id
+        return result
 
     def _get_default_sheet_name(self, expenses_to_report):
         """Concepto del Anexo armado con *Crear reporte*: el viaje o evento si
@@ -264,12 +400,22 @@ class HrExpenseSheet(models.Model):
                 sheet.payment_state = "not_paid"
         return res
 
-    @api.depends("fund_bill_ids.state")
+    def _fund_expense_nothing_to_pay(self):
+        """Todo lo pagó antes la empresa (o no se reconoció nada)."""
+        self.ensure_one()
+        lines = self.expense_line_ids
+        return bool(lines) and all(line._fund_expense_is_zero() for line in lines)
+
+    @api.depends("fund_bill_ids.state", "expense_line_ids.total_amount")
     def _compute_state(self):
         # La hoja pagada por la empresa no tiene asientos propios: avanza con
         # las facturas del proveedor.
         res = super()._compute_state()
         for sheet in self.filtered(lambda s: s.approval_state == "approve"):
+            if not sheet.account_move_ids and sheet._fund_expense_nothing_to_pay():
+                # Sin asiento ni pago: la aprobación lo cierra.
+                sheet.state = "done"
+                continue
             bills = sheet._fund_expense_active_bills()
             if not bills:
                 continue
@@ -413,7 +559,9 @@ class HrExpenseSheet(models.Model):
     # Envío: comprobantes y pedido de aprobación
 
     def _do_submit(self):
+        self._fund_expense_check_type()
         self._fund_expense_check_receipts()
+        self._fund_expense_store_claimed()
         res = super()._do_submit()
         # Al enviar se piden las aprobaciones, sin el paso manual de
         # "Solicitar validación".
@@ -433,6 +581,83 @@ class HrExpenseSheet(models.Model):
         )
         return super(HrExpenseSheet, self - in_tiers).activity_update()
 
+    def _fund_expense_check_type(self):
+        """Lo que admite el tipo, y los importes en 0."""
+        for sheet in self:
+            lines = sheet.expense_line_ids
+            flags = (
+                (
+                    "fund_prepaid",
+                    sheet.fund_allow_prepaid,
+                    self.env._("ya pagados por la empresa"),
+                ),
+                (
+                    "fund_no_receipt",
+                    sheet.fund_allow_no_receipt,
+                    self.env._("sin comprobante fiscal"),
+                ),
+            )
+            for flag, allowed, label in flags:
+                flagged = lines.filtered(flag)
+                if flagged and not allowed:
+                    raise UserError(
+                        self.env._(
+                            "El tipo «%(type)s» no admite gastos %(label)s: %(lines)s.",
+                            type=sheet.fund_type_id.name or "",
+                            label=label,
+                            lines=", ".join(flagged.mapped("name")),
+                        )
+                    )
+            zero = lines.filtered(
+                lambda line: not line.fund_prepaid and line._fund_expense_is_zero()
+            )
+            if zero:
+                names = ", ".join(zero.mapped("name"))
+                if sheet.fund_allow_prepaid:
+                    raise UserError(
+                        self.env._(
+                            "Hay gastos sin importe: %s. Si los pagó la empresa, "
+                            "tildá «Ya pagado por la empresa».",
+                            names,
+                        )
+                    )
+                raise UserError(self.env._("Hay gastos sin importe: %s.", names))
+
+    def _fund_expense_store_claimed(self):
+        """Guardar lo que rindió el empleado antes de que Administración ajuste
+        el importe aprobado."""
+        for sheet in self:
+            use = sheet.fund_use_approved_amount and not sheet.advance
+            for line in sheet.expense_line_ids.sudo():
+                line.write(
+                    {
+                        "fund_claimed_amount_currency": (
+                            line.total_amount_currency if use else 0.0
+                        ),
+                        "fund_claimed_amount": line.total_amount if use else 0.0,
+                    }
+                )
+
+    def _fund_expense_restore_claimed(self):
+        """De vuelta en borrador, el empleado ve lo que rindió."""
+        for line in self.filtered("fund_use_approved_amount").expense_line_ids.sudo():
+            claimed, claimed_company = (
+                line.fund_claimed_amount_currency,
+                line.fund_claimed_amount,
+            )
+            if not claimed or (
+                line.currency_id.compare_amounts(claimed, line.total_amount_currency)
+                == 0
+                and line.company_currency_id.compare_amounts(
+                    claimed_company, line.total_amount
+                )
+                == 0
+            ):
+                continue
+            line.write({"total_amount_currency": claimed})
+            if line.is_multiple_currency:
+                line.write({"total_amount": claimed_company})
+
     def _fund_expense_check_receipts(self):
         """Cada gasto (salvo el anticipo) con N° de comprobante y fecha.
 
@@ -441,7 +666,28 @@ class HrExpenseSheet(models.Model):
         opcional: si falta, la factura usa el de la categoría del gasto.
         """
         lines = self.expense_line_ids.filtered(lambda line: not line.advance)
-        missing = lines.filtered(lambda line: not line.receipt_number or not line.date)
+        no_date = lines.filtered(lambda line: line.fund_prepaid and not line.date)
+        if no_date:
+            raise UserError(
+                self.env._("Falta la fecha en: %s", ", ".join(no_date.mapped("name")))
+            )
+        # Los que ya pagó la empresa solo se informan.
+        lines = lines.filtered(lambda line: not line.fund_prepaid)
+        no_proof = lines.filtered(
+            lambda line: line.fund_no_receipt and not line.sudo().attachment_ids
+        )
+        if no_proof:
+            raise UserError(
+                self.env._(
+                    "Los gastos sin comprobante fiscal tienen que tener el recibo "
+                    "adjunto. Falta en: %s",
+                    ", ".join(no_proof.mapped("name")),
+                )
+            )
+        missing = lines.filtered(
+            lambda line: not line.date
+            or not (line.receipt_number or line.fund_no_receipt)
+        )
         if missing:
             raise UserError(
                 self.env._(
@@ -543,9 +789,54 @@ class HrExpenseSheet(models.Model):
         company_sheets = self.filtered(
             lambda sheet: sheet.payment_mode == "company_account"
         )
-        moves = super(HrExpenseSheet, self - company_sheets)._do_create_moves()
+        # Sin nada que pagar no hay asiento.
+        own_sheets = (self - company_sheets).filtered(
+            lambda sheet: not sheet._fund_expense_nothing_to_pay()
+        )
+        moves = super(HrExpenseSheet, own_sheets)._do_create_moves()
         company_sheets._fund_expense_create_bills()
         return moves
+
+    def _prepare_bills_vals(self):
+        # Los gastos en 0 (ya pagados o no reconocidos) no van al asiento.
+        res = super()._prepare_bills_vals()
+        zero_ids = set(
+            self.expense_line_ids.filtered(lambda e: e._fund_expense_is_zero()).ids
+        )
+        if zero_ids:
+            res["line_ids"] = [
+                command
+                for command in res["line_ids"]
+                if command[2].get("expense_id") not in zero_ids
+            ]
+        return res
+
+    def _get_move_line_vals(self):
+        """Rendición de un anticipo con gastos en otra moneda: todo en la moneda
+        de la compañía, que es en la que se rinde.
+
+        hr_expense_advance_clearing escribe el importe en pesos como si fuera
+        en la otra moneda cuando el anticipo se agota en ese gasto, y la
+        cotización del asiento pisaría los pesos corregidos en el gasto.
+        """
+        vals_list = super()._get_move_line_vals()
+        company_currency = self.company_id.currency_id
+        for vals in vals_list:
+            if vals.get("currency_id") == company_currency.id:
+                continue
+            vals["currency_id"] = company_currency.id
+            if "credit" in vals:
+                vals["amount_currency"] = (vals["debit"] or 0.0) - (
+                    vals["credit"] or 0.0
+                )
+            else:
+                expense = self.env["hr.expense"].browse(vals["expense_id"])
+                original = format_amount(
+                    self.env, expense.total_amount_currency, expense.currency_id
+                )
+                vals["amount_currency"] = expense.total_amount
+                vals["name"] = f"{vals['name']} ({original})"
+        return vals_list
 
     def action_sheet_move_post(self):
         # Sin esto el núcleo vería la hoja sin asientos y volvería a generarlos.
@@ -582,6 +873,8 @@ class HrExpenseSheet(models.Model):
         journal = self._fund_expense_bill_journal()
         groups = defaultdict(lambda: self.env["hr.expense"])
         for expense in self.expense_line_ids:
+            if expense._fund_expense_is_zero():
+                continue
             vendor = expense._fund_expense_vendor()
             if not vendor:
                 raise UserError(
@@ -593,9 +886,11 @@ class HrExpenseSheet(models.Model):
                     )
                 )
             number = (expense.receipt_number or "").strip()
-            groups[vendor, expense.currency_id, number] |= expense
+            # Sin número no se sabe si es el mismo comprobante: uno por gasto.
+            single = not number and expense
+            groups[vendor, expense.currency_id, number, single] |= expense
         vals_list = []
-        for (vendor, currency, number), expenses in groups.items():
+        for (vendor, currency, number, _single), expenses in groups.items():
             dates = [date for date in expenses.mapped("date") if date]
             vals = {
                 "move_type": "in_invoice",
@@ -669,7 +964,9 @@ class HrExpenseSheet(models.Model):
 
     def action_reset_expense_sheets(self):
         self._fund_expense_remove_bills()
-        return super().action_reset_expense_sheets()
+        res = super().action_reset_expense_sheets()
+        self._fund_expense_restore_claimed()
+        return res
 
     def action_open_fund_bills(self):
         self.ensure_one()
@@ -693,6 +990,36 @@ class HrExpenseSheet(models.Model):
                 action.get("context") or {}, default_journal_id=journal.id
             )
         return action
+
+    # Anexo II
+
+    def _fund_expense_sections(self):
+        """Secciones I a III del Anexo II, con sus gastos y subtotales."""
+        self.ensure_one()
+        sections = []
+        for key, label in FUND_EXPENSE_SECTIONS:
+            lines = self.expense_line_ids.filtered(
+                lambda line, k=key: k
+                == (line.product_id.fund_expense_section or "transport")
+            ).sorted(lambda line: (line.date or fields.Date.today(), line.id))
+            number, title = label.split(". ", 1)
+            sections.append(
+                {
+                    "number": number,
+                    "title": title.upper(),
+                    "lines": lines,
+                    "claimed": sum(line._fund_expense_claimed() for line in lines),
+                    "approved": sum(lines.mapped("total_amount")),
+                }
+            )
+        return sections
+
+    def _fund_expense_amounts_approved(self):
+        """Si ya se puede completar la columna «Importe aprobado»."""
+        self.ensure_one()
+        return self.approval_state == "approve" or bool(
+            self._fund_expense_signature("admin")
+        )
 
     # Anexo I
 

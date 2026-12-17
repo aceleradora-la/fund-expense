@@ -1,6 +1,6 @@
 # Fund Expense
 
-Módulos de Odoo para la rendición de fondos de la fundación (Anexo I), sobre la app Gastos.
+Módulos de Odoo para la rendición de fondos (Anexo I) y de viajes (Anexo II) de la fundación, sobre la app Gastos.
 
 | | |
 |---|---|

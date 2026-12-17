@@ -1,6 +1,7 @@
 # Fundación - Rendición de fondos
 
-Lleva a Odoo el **Anexo I: Solicitud de fondos** sobre la app Gastos (`hr_expense`), con
+Lleva a Odoo el **Anexo I: Solicitud de fondos** y el **Anexo II: Rendición de gastos de
+viaje y viáticos** sobre la app Gastos (`hr_expense`), con
 aprobación por niveles (`hr_expense_tier_validation`) y anticipos
 (`hr_expense_advance_clearing`) de OCA.
 
@@ -79,6 +80,29 @@ aprobación por niveles (`hr_expense_tier_validation`) y anticipos
   permisos de Gastos.
 - **PDF "Anexo I - Solicitud de fondos"** (*Imprimir* en la hoja), con las tres firmas tomadas
   de las aprobaciones y el recuadro de fondos.
+- **Tipos de rendición** (*Gastos → Configuración → Tipos de rendición*, modelo
+  `fund.expense.type`). Cada Anexo y cada gasto tiene el suyo. El tipo define qué PDF imprime el
+  Anexo, quién paga y qué admite. Vienen dos: *Fondo fijo* (Anexo I, el que se propone) y
+  *Viajes* (Anexo II). *Crear reporte* arma un Anexo por tipo.
+- **Rendición de viajes (Anexo II).** Mismo circuito de firmas que el Anexo I, y además:
+  - **Ya pagado por la empresa:** el hotel o el pasaje que se compró antes va con importe 0, sin
+    N° de comprobante ni asiento. Solo se informa; la factura sigue su circuito aparte. Un
+    Anexo que solo tiene estos gastos se cierra al aprobarse, sin asiento.
+  - **Sin comprobante fiscal:** para gastos sin número (p. ej. Uber). No pide el número, pero
+    para enviar hay que **adjuntar el recibo**.
+  - Un gasto en 0 sin *Ya pagado por la empresa* no se puede enviar.
+  - **Importe rendido y aprobado:** al enviar se guarda lo que rindió el empleado.
+    Administración, en su revisión, abre el renglón y corrige el total (hasta 0): ese es el
+    importe aprobado, el que se contabiliza y se paga. Si el Anexo vuelve a borrador, se repone
+    lo rendido.
+  - **Adelanto:** se pide con un Anexo con anticipo (imprime el Anexo I) y se vincula en
+    *Anticipo a rendir*. El Anexo muestra cuánto hay que reintegrar o devolver. Si el empleado
+    tiene un anticipo sin rendir y no se lo vinculó, sale un aviso que no bloquea.
+  - **Moneda:** los gastos se cargan en su moneda y se rinden en la de la compañía. El PDF
+    muestra las dos.
+  - **Itinerario** (informativo y opcional): tramos con partida, llegada, modo de viaje, fechas y
+    horas locales. El total de días cuenta el primero y el último.
+  - **Secciones del PDF:** salen de la categoría del gasto (*Sección del Anexo II*).
 - En las **definiciones de aprobación**, el campo *Paso del Anexo I* indica qué paso es cada
   nivel: revisión de Administración, responsable del área o Gerencia AyF.
 - Las rendiciones aparecen en la app **Mis aprobaciones**
@@ -117,8 +141,17 @@ aprobación por niveles (`hr_expense_tier_validation`) y anticipos
 7. **Con la aprobación de pago de facturas** (`account_move_payment_tier_validation`): sumar
    `("fund_expense_sheet_id", "=", False)` al dominio de su definición, para que las facturas de
    un Anexo no pidan una segunda aprobación.
+8. **Para los viajes:**
+   - En cada **categoría de gasto**, *Rendiciones → Sección del Anexo II*. Sin definir, va a la
+     III. Las categorías de viaje, sin impuestos de compra (todo es gasto, sin IVA crédito) y
+     sin costo fijo.
+   - **Anticipos:** la cuenta de gasto del producto *Employee Advance* (por cobrar o activo
+     corriente, conciliable) y el **diario de compensación** de la compañía.
 
 ## Límites
+
+- Un Anexo rinde un solo anticipo (límite de `hr_expense_advance_clearing`).
+- Todos los gastos de un Anexo tienen el mismo pagador (límite del núcleo).
 
 - El control de proveedor con CUIT aplica a todas las hojas de gastos de la compañía.
 - Aprobar el último nivel crea los asientos o las facturas: si falta configuración contable
