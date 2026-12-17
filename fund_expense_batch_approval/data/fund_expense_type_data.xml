@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Solo al instalar; al actualizar lo hace la migración 18.0.1.10.0. -->
+<odoo noupdate="1">
+    <record id="fund_expense_report.fund_expense_type_travel" model="fund.expense.type">
+        <field name="batch_conformity" eval="False"/>
+    </record>
+</odoo>

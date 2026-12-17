@@ -49,7 +49,7 @@
             <filter name="fund_none" position="after">
                 <separator/>
                 <filter string="Aprobados sin conformidad" name="fund_batch_missing"
-                        domain="[('approval_state', '=', 'approve'), ('fund_batch_line_ids', '=', False)]"/>
+                        domain="[('approval_state', '=', 'approve'), ('fund_batch_line_ids', '=', False), ('advance', '=', False), '|', ('fund_type_id', '=', False), ('fund_type_id.batch_conformity', '=', True)]"/>
                 <filter string="Observados por el Gerente" name="fund_batch_observed"
                         domain="[('fund_conformity', '=', 'observed')]"/>
             </filter>

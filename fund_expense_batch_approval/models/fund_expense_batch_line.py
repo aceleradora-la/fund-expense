@@ -168,16 +168,7 @@ class FundExpenseBatchLine(models.Model):
         self._fund_batch_check_duplicates([vals.get("sheet_id") for vals in vals_list])
         lines = super().create(vals_list)
         self._fund_batch_check_editable(lines.batch_id)
-        not_approved = lines.sheet_id.filtered(
-            lambda sheet: sheet.approval_state != "approve"
-        )
-        if not_approved:
-            raise UserError(
-                self.env._(
-                    "Solo entran Anexos aprobados. No lo están: %s",
-                    ", ".join(not_approved.mapped("name")),
-                )
-            )
+        lines.sheet_id._fund_batch_check_candidates()
         return lines
 
     @api.model
@@ -208,6 +199,8 @@ class FundExpenseBatchLine(models.Model):
         if vals.get("sheet_id"):
             self._fund_batch_check_duplicates([vals["sheet_id"]] * len(self), self)
         res = super().write(vals)
+        if vals.get("sheet_id"):
+            self.sheet_id._fund_batch_check_candidates()
         if "batch_id" in vals:
             self._fund_batch_check_editable(self.batch_id)
         return res

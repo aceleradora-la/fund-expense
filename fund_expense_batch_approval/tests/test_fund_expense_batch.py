@@ -210,6 +210,54 @@ class TestFundExpenseBatch(TransactionCase):
         approved.sudo().approval_date = datetime(2026, 11, 11)
         self.assertEqual(line.approval_day, date(2026, 11, 11))
 
+    def test_types_without_conformity(self):
+        travel = self.env.ref("fund_expense_report.fund_expense_type_travel")
+        self.assertFalse(travel.batch_conformity)
+        self.assertTrue(
+            self.env.ref(
+                "fund_expense_report.fund_expense_type_fixed_fund"
+            ).batch_conformity
+        )
+        fixed, trip, advance, untyped = (self._sheet() for _index in range(4))
+        # Directo en la base: ya están aprobados.
+        self.env.flush_all()
+        self.env.cr.execute(
+            "UPDATE hr_expense_sheet SET fund_type_id = %s WHERE id = %s",
+            (travel.id, trip.id),
+        )
+        self.env.cr.execute(
+            "UPDATE hr_expense_sheet SET advance = true WHERE id = %s", (advance.id,)
+        )
+        self.env.cr.execute(
+            "UPDATE hr_expense_sheet SET fund_type_id = NULL WHERE id = %s",
+            (untyped.id,),
+        )
+        self.env.invalidate_all()
+
+        batch = self._batch()
+        batch.with_user(self.afm_user).action_add_pending()
+        sheets = batch.line_ids.sheet_id
+        self.assertIn(fixed, sheets)
+        self.assertIn(untyped, sheets)
+        self.assertNotIn(trip, sheets)
+        self.assertNotIn(advance, sheets)
+        # Tampoco a mano, ni cambiando el Anexo de un renglón, ni desde la lista.
+        # assertRaises (no assertRaisesRegex): deshace lo creado antes del error.
+        for sheet in (trip, advance):
+            with self.assertRaises(UserError) as error:
+                self._batch_line_create(batch, sheet)
+            self.assertIn("no llevan conformidad", str(error.exception))
+            with self.assertRaises(UserError) as error:
+                batch.line_ids[0].with_user(self.afm_user).sheet_id = sheet
+            self.assertIn("no llevan conformidad", str(error.exception))
+            with self.assertRaises(UserError) as error:
+                sheet.with_user(self.afm_user).action_fund_batch_create()
+            self.assertIn("no llevan conformidad", str(error.exception))
+        # Si el tipo la pide, entran.
+        travel.batch_conformity = True
+        self._batch_line_create(batch, trip)
+        self.assertEqual(trip.fund_batch_id, batch)
+
     def test_only_approved_sheets(self):
         with self.assertRaises(UserError):
             self._batch([self._sheet(approve=False)])

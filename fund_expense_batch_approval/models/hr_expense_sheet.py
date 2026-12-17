@@ -39,6 +39,37 @@ class HrExpenseSheet(models.Model):
         compute_sudo=True,
     )
 
+    @api.model
+    def _fund_batch_candidate_domain(self):
+        """Anexos que llevan conformidad: los de un tipo que la pide (o sin tipo),
+        salvo los anticipos, que son plata a rendir y no un gasto."""
+        return [
+            ("advance", "=", False),
+            "|",
+            ("fund_type_id", "=", False),
+            ("fund_type_id.batch_conformity", "=", True),
+        ]
+
+    def _fund_batch_check_candidates(self):
+        """Solo entran Anexos aprobados que llevan conformidad."""
+        not_approved = self.filtered(lambda sheet: sheet.approval_state != "approve")
+        if not_approved:
+            raise UserError(
+                self.env._(
+                    "Solo entran Anexos aprobados. No lo están: %s",
+                    ", ".join(not_approved.mapped("name")),
+                )
+            )
+        excluded = self - self.filtered_domain(self._fund_batch_candidate_domain())
+        if excluded:
+            raise UserError(
+                self.env._(
+                    "Estos Anexos no llevan conformidad del Gerente, por su tipo de "
+                    "rendición o porque son anticipos: %s",
+                    ", ".join(excluded.mapped("name")),
+                )
+            )
+
     @api.depends("fund_batch_line_ids.observation")
     def _compute_fund_batch_observation(self):
         for sheet in self:
@@ -70,14 +101,7 @@ class HrExpenseSheet(models.Model):
             )
         if not self:
             raise UserError(self.env._("Elegí al menos un Anexo."))
-        not_approved = self.filtered(lambda sheet: sheet.approval_state != "approve")
-        if not_approved:
-            raise UserError(
-                self.env._(
-                    "Solo entran Anexos aprobados. No lo están: %s",
-                    ", ".join(not_approved.mapped("name")),
-                )
-            )
+        self._fund_batch_check_candidates()
         taken = self.filtered("fund_batch_line_ids")
         if taken:
             raise UserError(

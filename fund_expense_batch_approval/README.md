@@ -9,6 +9,9 @@ lote del período, de una sola vez, y observa los Anexos que no le cierran.
 1. **Se arma la conformidad** (*Gastos → Conformidades*), con un período (*Desde* / *Hasta*).
    - **Agregar aprobados pendientes** suma todos los Anexos aprobados hasta la fecha *Hasta* que
      no estén en otra conformidad, aunque sean de antes del período: no queda ninguno afuera.
+   - **Qué Anexos entran:** los de un tipo con *Lleva conformidad del Gerente* (*Gastos →
+     Configuración → Tipos de rendición*). *Fondo fijo* la lleva y *Viajes* no. Los anticipos no
+     entran nunca: son plata a rendir, no un gasto.
    - Administración puede quitar Anexos o sumar uno a mano antes de enviarla.
    - Cada Anexo está en una sola conformidad.
 2. **Se envía al Gerente** con *Solicitar validación*. Aparece en **Mis aprobaciones** y en su

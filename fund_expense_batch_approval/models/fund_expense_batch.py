@@ -160,10 +160,11 @@ class FundExpenseBatch(models.Model):
             ("approval_state", "=", "approve"),
             ("approval_date", "<=", datetime.combine(date_to, time.max)),
             ("fund_batch_line_ids", "=", False),
+            *self.env["hr.expense.sheet"]._fund_batch_candidate_domain(),
         ]
 
     def action_add_pending(self):
-        """Sumar todos los Anexos aprobados que todavía no tienen conformidad."""
+        """Sumar los Anexos aprobados que llevan conformidad y no la tienen."""
         for batch in self:
             if not batch._fund_batch_is_editable():
                 raise UserError(
