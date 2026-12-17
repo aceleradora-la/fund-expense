@@ -160,6 +160,10 @@
                 <field name="fund_claimed_amount" optional="show"
                        column_invisible="parent.advance or not parent.fund_use_approved_amount or parent.state == 'draft'"/>
             </xpath>
+            <!-- Obligatoria según la cuenta, como en la factura que va a generar. -->
+            <xpath expr="//field[@name='expense_line_ids']/list/field[@name='analytic_distribution']" position="attributes">
+                <attribute name="options">{'product_field': 'product_id', 'account_field': 'account_id', 'business_domain': 'bill'}</attribute>
+            </xpath>
             <!-- El núcleo lo deja de solo lectura: Administración corrige acá el
                  importe en su revisión (el campo entero se bloquea si no le toca). -->
             <xpath expr="//field[@name='expense_line_ids']/list/field[@name='total_amount_currency']" position="attributes">

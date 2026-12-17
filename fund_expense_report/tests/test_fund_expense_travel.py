@@ -221,6 +221,112 @@ class TestFundExpenseTravel(FundExpenseCommon):
         with self.assertRaisesRegex(UserError, "Por cobrar"):
             self._submit(advance)
 
+    # Analítica obligatoria según la cuenta
+
+    def _mandatory_plan(self, *domains):
+        """Plan obligatorio en estos comprobantes para la cuenta de los gastos."""
+        account = self.product.property_account_expense_id
+        (self.food | self.lodging).property_account_expense_id = account
+        plan = self.env["account.analytic.plan"].create(
+            {
+                "name": "Partida (test)",
+                "default_applicability": "optional",
+                "applicability_ids": [
+                    Command.create(
+                        {
+                            "business_domain": domain,
+                            "applicability": "mandatory",
+                            "account_prefix": account.code,
+                        }
+                    )
+                    for domain in domains
+                ],
+            }
+        )
+        return self.env["account.analytic.account"].create(
+            {"name": "Viáticos", "plan_id": plan.id, "company_id": False}
+        )
+
+    def test_analytic_required_in_admin_review(self):
+        budget = self._mandatory_plan("bill")
+        sheet = self._travel_sheet(
+            [
+                self._travel_line("Cena", 1000, self.food),
+                self._travel_line("Taxi", 500, self.food),
+                self._travel_line("Hotel", product=self.lodging, fund_prepaid=True),
+            ]
+        )
+        # Al empleado no se le pide.
+        self._submit(sheet)
+        dinner, taxi, hotel = (
+            sheet.expense_line_ids.filtered(lambda line, n=name: line.name == n)
+            for name in ("Cena", "Taxi", "Hotel")
+        )
+        dinner.with_user(self.admin_user).analytic_distribution = {budget.id: 100}
+        with self.assertRaisesRegex(UserError, "Taxi") as error:
+            sheet.with_user(self.admin_user).validate_tier()
+        self.assertNotIn("Cena", str(error.exception))
+        # Ya pagado por la empresa: no se contabiliza, no hace falta.
+        self.assertNotIn("Hotel", str(error.exception))
+        # Incompleta tampoco alcanza.
+        taxi.with_user(self.admin_user).analytic_distribution = {budget.id: 60}
+        with self.assertRaisesRegex(UserError, "Taxi"):
+            sheet.with_user(self.admin_user).validate_tier()
+        taxi.with_user(self.admin_user).analytic_distribution = {budget.id: 100}
+        self._approve(sheet)
+        self.assertFalse(hotel.analytic_distribution)
+        expense_lines = sheet.account_move_ids.line_ids.filtered(
+            lambda line: line.account_id == self.product.property_account_expense_id
+        )
+        self.assertTrue(expense_lines)
+        for line in expense_lines:
+            self.assertEqual(line.analytic_distribution, {str(budget.id): 100})
+
+    def test_analytic_follows_account(self):
+        # Otra cuenta, fuera de la regla del plan: no se exige.
+        self._mandatory_plan("bill")
+        self.food.property_account_expense_id = self.env["account.account"].create(
+            {"name": "Otros gastos (test)", "code": "998877", "account_type": "expense"}
+        )
+        sheet = self._travel_sheet([self._travel_line("Cena", 1000, self.food)])
+        self._submit(sheet)
+        self._approve(sheet)
+
+    def test_analytic_clearing_uses_entry_rules(self):
+        # Rindiendo un anticipo sale un asiento: valen las reglas de asientos.
+        advance = self._advance(1000)
+        self._mandatory_plan("general")
+        plain = self._travel_sheet([self._travel_line("Cena", 300, self.food)])
+        clearing = self._travel_sheet(
+            [self._travel_line("Almuerzo", 300, self.food)],
+            advance_sheet_id=advance.id,
+        )
+        self._submit(plain)
+        plain.with_user(self.admin_user).validate_tier()
+        self._submit(clearing)
+        with self.assertRaisesRegex(UserError, "Almuerzo"):
+            clearing.with_user(self.admin_user).validate_tier()
+
+    def test_analytic_required_on_submit_by_admin(self):
+        # Lo que carga Administración se saltea su revisión.
+        self._mandatory_plan("bill")
+        sheet = self._travel_sheet([self._travel_line("Cena", 1000, self.food)])
+        sheet.fund_created_by_admin = True
+        with self.assertRaisesRegex(UserError, "Cena"):
+            sheet.with_user(self.admin_user).action_submit_sheet()
+
+    def test_analytic_checked_on_last_approval(self):
+        # Si nadie la completó (p. ej. ya estaba en la última firma).
+        sheet = self._travel_sheet([self._travel_line("Cena", 1000, self.food)])
+        self._submit(sheet)
+        sheet.with_user(self.admin_user).validate_tier()
+        self._mandatory_plan("bill")
+        sheet.expense_line_ids.sudo().with_context(
+            skip_validation_check=True
+        ).account_id = self.product.property_account_expense_id
+        with self.assertRaisesRegex(UserError, "Cena"):
+            sheet.with_user(self.afm_user).validate_tier()
+
     # Tipos
 
     def test_default_type(self):

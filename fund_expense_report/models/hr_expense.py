@@ -175,6 +175,30 @@ class HrExpense(models.Model):
         self.ensure_one()
         return self.company_currency_id.is_zero(self.total_amount)
 
+    def _fund_expense_missing_analytic(self):
+        """Gastos sin la distribución analítica que exige su cuenta contable.
+
+        Con las reglas de los planes para el comprobante que generan (factura, o
+        asiento si rinden un anticipo), no con las de Gastos. Los que están en 0
+        no se contabilizan.
+        """
+        missing = self.browse()
+        for expense in self.sudo():
+            if expense._fund_expense_is_zero():
+                continue
+            sheet = expense.sheet_id
+            is_entry = sheet.advance_sheet_id and sheet.payment_mode == "own_account"
+            try:
+                expense.with_context(validate_analytic=True)._validate_distribution(
+                    company_id=expense.company_id.id,
+                    product=expense.product_id.id,
+                    account=expense._get_base_account().id,
+                    business_domain="general" if is_entry else "bill",
+                )
+            except ValidationError:
+                missing |= expense
+        return missing
+
     def _fund_expense_claimed(self):
         """Importe rendido, en la moneda de la compañía. Un gasto que agregó
         Administración después del envío vale lo mismo en las dos columnas."""

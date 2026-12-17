@@ -49,6 +49,10 @@
                     </button>
                 </div>
             </field>
+            <!-- Obligatoria según la cuenta, como en la factura que va a generar. -->
+            <field name="analytic_distribution" position="attributes">
+                <attribute name="options">{'product_field': 'product_id', 'account_field': 'account_id', 'business_domain': 'bill'}</attribute>
+            </field>
             <!-- Ya pagado por la empresa: siempre 0. Con el Anexo en revisión, el
                  total es el importe aprobado. -->
             <field name="total_amount_currency" position="attributes">

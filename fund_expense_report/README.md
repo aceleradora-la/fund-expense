@@ -29,6 +29,13 @@ aprobación por niveles (`hr_expense_tier_validation`) y anticipos
   el Anexo lo creó alguien del grupo.
   - La opción *Permitir editar a los revisores* de OCA solo sirve si la tienen todos los niveles.
     Acá vale por nivel: edita quien tiene ese nivel pendiente y le toca ahora.
+- **Distribución analítica obligatoria según la cuenta contable** (p. ej. *Partida
+  Presupuestaria*): valen las reglas de los planes para **facturas**, o para **asientos varios**
+  si se rinde un anticipo. No hace falta una regla para *Gastos*.
+  - Se controla cuando Administración valida su revisión (o al enviar, si el Anexo lo creó
+    Administración) y, en los reintegros al empleado, otra vez con la última firma. Al empleado
+    no se le pide. El mensaje nombra los gastos y sus cuentas.
+  - Los gastos en 0 no se controlan: no se contabilizan.
 - **Firma del responsable del área a demanda:** la pide Administración con **Requiere aprobación
   del área**, antes de enviar o durante el Anexo en aprobación.
   - **Responsable del área** (`department_manager_user_id`): se propone el responsable del

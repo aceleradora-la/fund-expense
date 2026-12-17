@@ -562,6 +562,9 @@ class HrExpenseSheet(models.Model):
         self._fund_expense_check_type()
         self._fund_expense_check_receipts()
         self._fund_expense_check_advance_account()
+        # Lo que carga Administración se saltea su revisión.
+        if self.env.user.has_group(ADMIN_GROUP):
+            self.filtered("fund_created_by_admin")._fund_expense_check_analytic()
         self._fund_expense_store_claimed()
         res = super()._do_submit()
         # Al enviar se piden las aprobaciones, sin el paso manual de
@@ -659,6 +662,34 @@ class HrExpenseSheet(models.Model):
             if line.is_multiple_currency:
                 line.write({"total_amount": claimed_company})
 
+    def _fund_expense_check_analytic(self):
+        """Distribución analítica obligatoria según la cuenta de cada gasto, como
+        en la factura o el asiento que va a generar."""
+        missing = self.expense_line_ids._fund_expense_missing_analytic()
+        if missing:
+            raise UserError(
+                self.env._(
+                    "La cuenta contable de estos gastos exige la distribución "
+                    "analítica completa:\n%s\n\nCargala en cada renglón. Si el Anexo "
+                    "ya pasó la revisión de Administración, hay que volverlo a "
+                    "borrador.",
+                    "\n".join(
+                        f"- {expense.name} ({expense._get_base_account().display_name})"
+                        for expense in missing.sudo()
+                    ),
+                )
+            )
+
+    def _validate_analytic_distribution(self):
+        # El núcleo la controla con las reglas para Gastos, y solo desde su botón
+        # de aprobar. Si paga la empresa, la exige la factura al confirmarla; el
+        # asiento del reintegro se registra sin ese control.
+        res = super()._validate_analytic_distribution()
+        self.filtered(
+            lambda sheet: sheet.payment_mode == "own_account"
+        )._fund_expense_check_analytic()
+        return res
+
     def _fund_expense_check_advance_account(self):
         """El asiento del anticipo se crea con la última aprobación, y Odoo no
         admite en él una cuenta por cobrar: mejor avisar al enviar."""
@@ -728,6 +759,10 @@ class HrExpenseSheet(models.Model):
     # Aprobación: al validarse el último nivel se aprueba la hoja
 
     def _validate_tier(self, tiers=False):
+        # La completa quien revisa y puede editar los renglones (Administración):
+        # no se le pide al empleado ni se frena en la última firma.
+        if self._fund_expense_reviewer_can_edit():
+            self._fund_expense_check_analytic()
         res = super()._validate_tier(tiers=tiers)
         self._fund_expense_approve_if_validated()
         return res
